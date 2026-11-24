@@ -11,6 +11,7 @@ import type { ApiResponse, UlasanExternal, UserReviewer } from "@/types";
 import { requestDenganTimeout, validasiDataUlasan } from "./api";
 
 // Endpoint External API publik DummyJSON
+// 
 const API_BASE_URL = "https://dummyjson.com/comments";
 
 /**

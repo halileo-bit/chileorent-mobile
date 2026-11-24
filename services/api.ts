@@ -79,3 +79,13 @@ export function validasiDataUlasan(jumlahData: number): Promise<boolean> {
     }
   });
 }
+
+export function dataUsers(jumlahData: number): Promise<boolean> {
+  return new Promise<boolean>((resolve, reject) => {
+    if (jumlahData > 0) {
+      resolve(true); // [RESOLVE]: Data berhasil diverifikasi
+    } else {
+      reject(new Error("Tidak ada data ulasan eksternal yang tersedia")); // [REJECT]: Data kosong
+    }
+  });
+}

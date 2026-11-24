@@ -1,8 +1,21 @@
-# 🎭 Chileorent Mobile (Modul 1, Modul 2 & Modul 3)
+# 🎭 Chileorent Mobile (Modul 1, Modul 2, Modul 3 & Modul 4)
 
 **Marketplace Sewa & Solusi Alih Fungsi Kostum Cosplay Terpercaya**
 
 Aplikasi mobile menggunakan **Expo (React Native + TypeScript)** dengan tema dan data dari **Chileorent**.
+
+---
+
+## 🔐 Pemenuhan Implementasi Modul 4 (Authentication & Supabase Security)
+
+Berikut adalah implementasi 4 pilar autentikasi sesuai modul:
+
+| Komponen / Fitur | Lokasi File | Deskripsi Implementasi |
+|---|---|---|
+| **1. Secure Token Storage** | `lib/supabase.ts` | Menyimpan session JWT token Supabase secara aman menggunakan `expo-secure-store` (Hardware Vault terenkripsi pada Keychain iOS / Keystore Android) dengan fallback `localStorage` pada Web. Diintegrasikan langsung sebagai `storage` adapter saat inisialisasi singleton `createClient()`. |
+| **2. Supabase Auth Flow (Sign Up, Sign In, Sign Out, Loading States)** | `app/(auth)/login.tsx`<br>`app/_layout.tsx` | - **Sign Up**: `supabase.auth.signUp()` dilengkapi dengan data metadata pengguna (`callsign` dan `role`).<br>- **Sign In**: `supabase.auth.signInWithPassword()` untuk otentikasi akun terdaftar.<br>- **Sign Out**: `supabase.auth.signOut()` yang dapat dipicu dari tombol Keluar di header navigation.<br>- **Loading States**: Mengelola state `loading` dengan `ActivityIndicator` dan disabling button saat proses berlangsung. |
+| **3. Global AuthContext & Real-time Session Subscription** | `context/AuthContext.tsx` | - **Global State**: Mengelola `user`, `session`, dan status `isLoading` secara terpusat melalui `AuthProvider`.<br>- **Rehydration**: Mengambil session aktif dari SecureStore saat startup menggunakan `supabase.auth.getSession()`.<br>- **Real-time Listener**: Berlangganan event perubahan autentikasi secara live dengan `supabase.auth.onAuthStateChange()`.<br>- **Custom Hook**: Menyediakan `useAuth()` untuk konsumsi data autentikasi di seluruh komponen. |
+| **4. Route Protection Guards** | `app/_layout.tsx` | - Menggunakan `useSegments()` dan `useRouter()` untuk mendeteksi rute aktif.<br>- Menghalangi akses pengguna belum terautentikasi (`!session`) ke halaman katalog/detail dan mengalihkannya otomatis ke `/(auth)/login`.<br>- Mengalihkan pengguna yang sudah terautentikasi (`session`) dari halaman auth langsung ke katalog utama (`/`).<br>- Menampilkan loading splash selama rehidrasi session berlangsung. |
 
 ---
 
@@ -21,8 +34,10 @@ Aplikasi mobile menggunakan **Expo (React Native + TypeScript)** dengan tema dan
 ```text
 chileorent-mobile/
 ├── app/
-│   ├── _layout.tsx          # Konfigurasi Stack Navigation (Expo Router)
-│   ├── index.tsx            # Halaman utama daftar KostumCard + navigasi router.push
+│   ├── _layout.tsx          # Root Layout + Route Protection Guard (Gatekeeper) & AuthProvider
+│   ├── index.tsx            # Halaman utama katalog kostum + Banner user session & tombol Keluar
+│   ├── (auth)/
+│   │   └── login.tsx        # [Modul 4] Supabase Auth Flow (Sign In, Sign Up, Loading States)
 │   └── kostum/
 │       └── [idKostum].tsx   # Halaman detail kostum: filter sewa + ulasan External API (Modul 3)
 ├── components/
@@ -43,6 +58,9 @@ chileorent-mobile/
 │   ├── seri.ts              # Data judul seri anime/game/vtuber
 │   ├── sewa.ts              # Data riwayat jadwal sewa & status Escrow per kostum
 │   └── ukuran.ts            # Data ukuran kostum (S, M, L, XL)
+├── context/
+│   ├── index.ts             # Export AuthContext & useAuth
+│   └── AuthContext.tsx      # [Modul 4] Global AuthContext & Real-time Session Subscription
 ├── functions/
 │   ├── index.ts             # Export seluruh fungsi pencocok ID, filter & helper
 │   ├── formatHarga.ts       # Fungsi format angka ke Rupiah (Rp)
@@ -53,12 +71,16 @@ chileorent-mobile/
 │   ├── seri.ts              # Fungsi getSeri(idSeri)
 │   ├── sewa.ts              # Fungsi getSewasByKostum(idKostum) & filterSewas(data, filter)
 │   └── ukuran.ts            # Fungsi getUkuran(idUkuran)
+├── lib/
+│   ├── index.ts             # Export Supabase client & helper
+│   └── supabase.ts          # [Modul 4] Secure Token Storage (expo-secure-store) & Supabase Client
 ├── services/
 │   ├── index.ts             # [Modul 3] Export seluruh service
 │   ├── api.ts               # [Modul 3] Custom Promise constructor: new Promise((resolve, reject) => ...)
 │   └── ulasanService.ts     # [Modul 3] Custom async function, fetch(), & .then() chaining
 ├── styles/
 │   ├── index.ts             # Export seluruh style
+│   ├── auth.ts              # [Modul 4] StyleSheet untuk formulir login & register
 │   ├── kelengkapan.ts       # StyleSheet untuk KelengkapanCard
 │   ├── kostum.ts            # StyleSheet untuk halaman utama, detail, dan tombol filter
 │   ├── sewa.ts              # StyleSheet untuk SewaCard
@@ -76,18 +98,23 @@ chileorent-mobile/
     └── ulasan.ts            # [Modul 3] Interface UserReviewer, UlasanExternal, & ApiResponse
 ```
 
+---
+
 ## 🚀 Cara Menjalankan Aplikasi
 
-1. Masuk ke folder project dan pastikan dependencies terpasang:
-   ```bash
-   npm install
+1. Pastikan file konfigurasi `.env` telah berisi kredensial Supabase:
+   ```env
+   EXPO_PUBLIC_SUPABASE_URL=https://ciyiahgvwskqukytteeo.supabase.co
+   EXPO_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_boRFxJSI_RWya8jLyFb1hQ_KH8fkHh_
    ```
 
-2. Jalankan aplikasi dengan Expo Go:
+2. Jalankan aplikasi dengan Expo:
    ```bash
-   npx expo start --go
+   npx expo start
    ```
 
-3. Buka halaman detail kostum (`/kostum/[idKostum]`):
-   - Aplikasi akan otomatis memuat ulasan penyewa dari External API saat terhubung ke internet.
-   - Jika koneksi internet dimatikan (mode offline), Promise akan otomatis di-`reject()` dan menampilkan error state dengan tombol `🔄 Coba Lagi`.
+3. Uji Alur Autentikasi & Proteksi Rute:
+   - **Route Guard**: Saat pertama kali dibuka tanpa session aktif, aplikasi otomatis diarahkan ke `/(auth)/login`.
+   - **Sign Up / Sign In**: Lakukan pendaftaran akun baru dengan nama/callsign dan role, atau login dengan akun terdaftar.
+   - **Secure Vault**: Session dan JWT token otomatis disimpan di SecureStore / Hardware Vault perangkat.
+   - **Katalog & Sign Out**: Setelah login, pengguna diarahkan ke beranda. Tombol **Keluar** di bagian kanan atas header akan memicu `signOut()`, menghapus session dari vault, dan secara otomatis mengembalikan tampilan ke layar login via Route Guard.
