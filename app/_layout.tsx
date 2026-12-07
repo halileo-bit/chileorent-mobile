@@ -1,13 +1,7 @@
 /* =========================================================
  * Root Layout & Route Protection Guards
- * Modul 4: Route Protection Guards & Global Auth Provider
- * 
- * 1. AuthProvider: Membungkus seluruh hierarki navigasi aplikasi.
- * 2. Route Protection Guard:
- *    - Mendeteksi status autentikasi aktif (session) dan segmen URL saat ini.
- *    - Jika belum login (!session) dan mencoba masuk rute terproteksi -> diarahkan ke /(auth)/login.
- *    - Jika sudah login (session) dan berada di grup /(auth) -> otomatis dialihkan ke halaman utama (/).
- * 3. Loading Splash State: Menampilkan loading indicator saat memeriksa vault session di startup.
+ * Modul 4 & 5: Route Protection Guards, Global Auth Provider,
+ * serta Registrasi Halaman Admin & Expo Device Access
  * ========================================================= */
 
 import React, { useEffect } from "react";
@@ -112,6 +106,30 @@ function RootLayoutNav() {
         name="kostum/[idKostum]"
         options={{
           headerTitle: "Detail Kostum",
+        }}
+      />
+
+      {/* Layar Terproteksi: Admin Page (CRUD Kostum Supabase) */}
+      <Stack.Screen
+        name="admin"
+        options={{
+          headerTitle: "Admin Panel - CRUD Supabase",
+        }}
+      />
+
+      {/* Layar Terproteksi: Studio Expo Device Access (Modul 5) */}
+      <Stack.Screen
+        name="device-access"
+        options={{
+          headerTitle: "Device Access (Modul 5)",
+        }}
+      />
+
+      {/* Layar Terproteksi: Catatan */}
+      <Stack.Screen
+        name="notes"
+        options={{
+          headerTitle: "Catatan",
         }}
       />
     </Stack>

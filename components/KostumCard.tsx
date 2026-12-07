@@ -35,9 +35,46 @@ export default function KostumCard({ kostum, onPress }: Props) { // [2]
     return (
         <Pressable onPress={onPress}>
             <View style={kostumStyles.card}>
-                <Text style={{ fontSize: 20, fontWeight: "bold", marginBottom: 10 }}>
-                    Kostum #{kostum.idKostum}
-                </Text>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                    <Text style={{ fontSize: 16, fontWeight: "bold", color: "#4338ca" }}>
+                        Kostum #{kostum.idKostum}
+                    </Text>
+                    {kostum.status && (
+                        <View
+                            style={{
+                                backgroundColor:
+                                    kostum.status === "tersedia"
+                                        ? "#dcfce7"
+                                        : kostum.status === "disewa"
+                                            ? "#fef3c7"
+                                            : kostum.status === "alih_fungsi"
+                                                ? "#e0e7ff"
+                                                : "#f1f5f9",
+                                paddingHorizontal: 8,
+                                paddingVertical: 3,
+                                borderRadius: 6,
+                            }}
+                        >
+                            <Text
+                                style={{
+                                    fontSize: 11,
+                                    fontWeight: "700",
+                                    color:
+                                        kostum.status === "tersedia"
+                                            ? "#166534"
+                                            : kostum.status === "disewa"
+                                                ? "#b45309"
+                                                : kostum.status === "alih_fungsi"
+                                                    ? "#4338ca"
+                                                    : "#475569",
+                                    textTransform: "uppercase",
+                                }}
+                            >
+                                {kostum.status.replace("_", " ")}
+                            </Text>
+                        </View>
+                    )}
+                </View>
 
                 {/* 3.1: Kostum Name & Ukuran */}
                 <Text style={{ fontSize: 20, fontWeight: "bold", marginBottom: 10 }}>
@@ -59,8 +96,14 @@ export default function KostumCard({ kostum, onPress }: Props) { // [2]
                     Pemilik: {getPemilik(kostum.idPemilik)} {/* [3] */}
                 </Text>
 
+                {kostum.lokasiPickup ? (
+                    <Text style={[kostumStyles.text, { color: "#475569", fontSize: 14 }]}>
+                        Pickup/COD: {kostum.lokasiPickup}
+                    </Text>
+                ) : null}
+
                 {/* 3.5: Kostum Harga Sewa */}
-                <Text style={kostumStyles.text}>
+                <Text style={[kostumStyles.text, { fontWeight: "bold", color: "#1e1b4b", marginTop: 4 }]}>
                     Harga Sewa: {formatRupiah(kostum.hargaSewa)} / 3 Hari {/* [3] */}
                 </Text>
             </View>

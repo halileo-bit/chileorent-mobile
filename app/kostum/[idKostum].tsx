@@ -1,11 +1,19 @@
-import { Pressable, ScrollView, Text } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 
 import {
   router,
+  useFocusEffect,
   useLocalSearchParams,
 } from "expo-router";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   ErrorState,
@@ -15,10 +23,14 @@ import {
   UlasanCard,
 } from "@/components";
 
-import { kostums } from "@/constants";
-import { fetchUlasanKostum } from "@/services";
+import {
+  copyTextWithFeedback,
+  fetchKostumById,
+  fetchUlasanKostum,
+  triggerHaptic,
+} from "@/services";
 import { kostumStyles } from "@/styles";
-import type { UlasanExternal } from "@/types";
+import type { Kostum, UlasanExternal } from "@/types";
 
 import {
   filterSewas,
@@ -35,29 +47,44 @@ import {
 type Filter = "semua" | "selesai" | "aktif";
 
 export default function KostumDetail() {
-  const { idKostum } =
-    useLocalSearchParams<{
-      idKostum: string;
-    }>();
+  const { idKostum } = useLocalSearchParams<{
+    idKostum: string;
+  }>();
 
-  const [filter, setFilter] =
-    useState<Filter>("semua");
+  const numericId = Number(idKostum);
 
-  const [filteredSewas, setFilteredSewas] =
-    useState(
-      getSewasByKostum(
-        Number(idKostum)
-      )
-    );
+  const [kostum, setKostum] = useState<Kostum | null>(null);
+  const [kostumSource, setKostumSource] = useState<"supabase" | "fallback">(
+    "supabase"
+  );
+  const [loadingKostum, setLoadingKostum] = useState<boolean>(true);
+
+  const [filter, setFilter] = useState<Filter>("semua");
+  const [filteredSewas, setFilteredSewas] = useState(
+    getSewasByKostum(numericId)
+  );
 
   // State untuk ulasan dari External API (Modul 3)
   const [ulasans, setUlasans] = useState<UlasanExternal[]>([]);
   const [isLoadingUlasan, setIsLoadingUlasan] = useState<boolean>(true);
   const [errorUlasan, setErrorUlasan] = useState<string | null>(null);
 
-  const kostum = kostums.find(
-    (item) =>
-      item.idKostum === Number(idKostum)
+  // Muat data kostum dari Supabase (dengan fallback lokal) saat halaman dibuka/difokuskan
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      setLoadingKostum(true);
+      fetchKostumById(numericId).then((res) => {
+        if (active) {
+          setKostum(res.data);
+          setKostumSource(res.source);
+          setLoadingKostum(false);
+        }
+      });
+      return () => {
+        active = false;
+      };
+    }, [numericId])
   );
 
   // Mengambil ulasan dari External API (otomatis tergantung koneksi internet)
@@ -65,16 +92,12 @@ export default function KostumDetail() {
     setIsLoadingUlasan(true);
     setErrorUlasan(null);
 
-    // Memanggil Custom Async Function yang mengonsumsi External API
-    // dengan pemanfaatan .then() untuk menangani resolve dan .catch() untuk reject
-    fetchUlasanKostum(Number(idKostum))
+    fetchUlasanKostum(numericId)
       .then((data: UlasanExternal[]) => {
-        // [1] .then(): Memasukkan data ke dalam state Object Interface UlasanExternal
         setUlasans(data);
         setIsLoadingUlasan(false);
       })
       .catch((err: Error) => {
-        // [2] .catch(): Menangani Promise yang di-reject (offline / timeout)
         setErrorUlasan(err.message || "Gagal memuat ulasan eksternal.");
         setIsLoadingUlasan(false);
       });
@@ -84,7 +107,7 @@ export default function KostumDetail() {
   useEffect(() => {
     let isMounted = true;
 
-    fetchUlasanKostum(Number(idKostum))
+    fetchUlasanKostum(numericId)
       .then((data: UlasanExternal[]) => {
         if (isMounted) {
           setUlasans(data);
@@ -101,22 +124,15 @@ export default function KostumDetail() {
     return () => {
       isMounted = false;
     };
-  }, [idKostum]);
+  }, [numericId]);
 
   // Efek filter status sewa
   useEffect(() => {
-    const data = getSewasByKostum(
-      Number(idKostum)
-    );
-
-    const result = filterSewas(
-      data,
-      filter
-    );
-
+    const data = getSewasByKostum(numericId);
+    const result = filterSewas(data, filter);
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setFilteredSewas(result);
-  }, [filter, idKostum]);
+  }, [filter, numericId]);
 
   function handleBack() {
     if (router.canGoBack()) {
@@ -124,16 +140,38 @@ export default function KostumDetail() {
     }
   }
 
+  async function handleCopyKostumDetail() {
+    if (!kostum) return;
+    const text = `Chileorent - ${kostum.namaKostum} (Size ${getUkuran(kostum.idUkuran)}) | Seri: ${getSeri(kostum.idSeri)} | Harga: ${formatRupiah(kostum.hargaSewa)} / 3 Hari${kostum.lokasiPickup ? ` | Pickup: ${kostum.lokasiPickup}` : ""}`;
+    const ok = await copyTextWithFeedback(text);
+    Alert.alert(
+      ok ? "Info Kostum Disalin" : "Gagal Menyalin",
+      ok
+        ? "Informasi sewa kostum berhasil disalin ke Clipboard perangkat."
+        : "Clipboard tidak tersedia."
+    );
+  }
+
+  async function handleSelectFilter(nextFilter: Filter) {
+    await triggerHaptic("light");
+    setFilter(nextFilter);
+  }
+
+  if (loadingKostum) {
+    return (
+      <ScrollView contentContainerStyle={kostumStyles.container}>
+        <ActivityIndicator size="large" color="#4f46e5" style={{ marginTop: 40 }} />
+        <Text style={{ textAlign: "center", marginTop: 12, color: "#64748b" }}>
+          Memuat detail kostum dari Supabase...
+        </Text>
+      </ScrollView>
+    );
+  }
+
   if (!kostum) {
     return (
-      <ScrollView
-        contentContainerStyle={
-          kostumStyles.container
-        }
-      >
-        <Text>
-          Kostum tidak ditemukan.
-        </Text>
+      <ScrollView contentContainerStyle={kostumStyles.container}>
+        <Text>Kostum tidak ditemukan.</Text>
 
         {router.canGoBack() && (
           <Pressable onPress={handleBack}>
@@ -151,19 +189,39 @@ export default function KostumDetail() {
     );
   }
 
-  const kelengkapans = getKelengkapansByKostum(
-    kostum.idKostum
-  );
+  const kelengkapans = getKelengkapansByKostum(kostum.idKostum);
 
   return (
-    <ScrollView
-      contentContainerStyle={
-        kostumStyles.container
-      }
-    >
-      <Text style={kostumStyles.title}>
-        Kostum #{kostum.idKostum}
-      </Text>
+    <ScrollView contentContainerStyle={kostumStyles.container}>
+      <View
+        style={{
+          flexDirection: "row",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: 6,
+        }}
+      >
+        <Text style={kostumStyles.title}>Kostum #{kostum.idKostum}</Text>
+        <View
+          style={{
+            backgroundColor:
+              kostumSource === "supabase" ? "#dcfce7" : "#fef3c7",
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+            borderRadius: 6,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 11,
+              fontWeight: "700",
+              color: kostumSource === "supabase" ? "#166534" : "#b45309",
+            }}
+          >
+            {kostumSource === "supabase" ? "Supabase Live" : "Fallback Lokal"}
+          </Text>
+        </View>
+      </View>
 
       <Text
         style={{
@@ -187,32 +245,82 @@ export default function KostumDetail() {
         Pemilik: {getPemilik(kostum.idPemilik)}
       </Text>
 
+      {kostum.status ? (
+        <Text style={kostumStyles.text}>
+          Status Katalog: {kostum.status.toUpperCase().replace("_", " ")}
+        </Text>
+      ) : null}
+
+      {kostum.lokasiPickup ? (
+        <Text style={kostumStyles.text}>
+          📍 Titik Pickup/COD: {kostum.lokasiPickup}
+        </Text>
+      ) : null}
+
+      {kostum.dokumenKurasi ? (
+        <Text style={kostumStyles.text}>
+          📄 Dokumen Kurasi: {kostum.dokumenKurasi}
+        </Text>
+      ) : null}
+
+      {kostum.deskripsi ? (
+        <View style={[kostumStyles.card, { marginTop: 8, marginBottom: 12 }]}>
+          <Text style={{ fontWeight: "700", marginBottom: 4 }}>
+            Deskripsi Kostum
+          </Text>
+          <Text style={{ color: "#334155", lineHeight: 20 }}>
+            {kostum.deskripsi}
+          </Text>
+        </View>
+      ) : null}
+
       <Text
         style={{
-          marginBottom: 20,
+          marginBottom: 12,
           fontSize: 16,
           fontWeight: "bold",
+          color: "#4338ca",
         }}
       >
         Harga Sewa: {formatRupiah(kostum.hargaSewa)} / 3 Hari
       </Text>
 
-      {/* KELENGKAPAN KOSTUM */}
-      <Text style={kostumStyles.sectionTitle}>
-        Kelengkapan Kostum
-      </Text>
+      {/* EXPO-CLIPBOARD & EXPO-HAPTICS ACTION */}
+      <Pressable
+        onPress={handleCopyKostumDetail}
+        style={{
+          backgroundColor: "#eef2ff",
+          borderWidth: 1,
+          borderColor: "#c7d2fe",
+          borderRadius: 10,
+          paddingVertical: 11,
+          alignItems: "center",
+          marginBottom: 20,
+        }}
+      >
+        <Text style={{ color: "#4338ca", fontWeight: "700", fontSize: 13 }}>
+          📋 Salin Info Sewa Kostum (Clipboard + Haptics)
+        </Text>
+      </Pressable>
 
-      {kelengkapans.map((kelengkapan) => (
-        <KelengkapanCard
-          key={kelengkapan.idKelengkapan}
-          kelengkapan={kelengkapan}
-        />
-      ))}
+      {/* KELENGKAPAN KOSTUM */}
+      <Text style={kostumStyles.sectionTitle}>Kelengkapan Kostum</Text>
+
+      {kelengkapans.length === 0 ? (
+        <Text style={[kostumStyles.text, { color: "#64748b", marginBottom: 12 }]}>
+          Belum ada item kelengkapan terpisah; periksa deskripsi kostum di atas.
+        </Text>
+      ) : (
+        kelengkapans.map((kelengkapan) => (
+          <KelengkapanCard
+            key={kelengkapan.idKelengkapan}
+            kelengkapan={kelengkapan}
+          />
+        ))
+      )}
 
       {/* RIWAYAT & STATUS SEWA (ESCROW) */}
-      <Text style={kostumStyles.sectionTitle}>
-        Riwayat & Status Sewa
-      </Text>
+      <Text style={kostumStyles.sectionTitle}>Riwayat & Status Sewa</Text>
 
       {/* FILTER */}
       <Text
@@ -225,40 +333,37 @@ export default function KostumDetail() {
       </Text>
 
       <Pressable
-        onPress={() => setFilter("semua")}
+        onPress={() => handleSelectFilter("semua")}
         style={kostumStyles.filterButton}
       >
         <Text>Semua</Text>
       </Pressable>
 
       <Pressable
-        onPress={() => setFilter("selesai")}
+        onPress={() => handleSelectFilter("selesai")}
         style={kostumStyles.filterButton}
       >
         <Text>Selesai (Escrow Cair)</Text>
       </Pressable>
 
       <Pressable
-        onPress={() => setFilter("aktif")}
+        onPress={() => handleSelectFilter("aktif")}
         style={kostumStyles.filterButton}
       >
         <Text>Aktif Disewa (Escrow Tertahan)</Text>
       </Pressable>
 
       {/* HASIL FILTER */}
-      {filteredSewas.map((sewa) => (
-        <SewaCard
-          key={sewa.idSewa}
-          sewa={sewa}
-        />
-      ))}
+      {filteredSewas.length === 0 ? (
+        <Text style={[kostumStyles.text, { color: "#64748b", marginBottom: 14 }]}>
+          Belum ada riwayat sewa untuk filter ini.
+        </Text>
+      ) : (
+        filteredSewas.map((sewa) => <SewaCard key={sewa.idSewa} sewa={sewa} />)
+      )}
 
       {/* =========================================================
           ULASAN & TESTIMONI PENYEWA (EXTERNAL API - MODUL 3)
-          Kriteria Penilaian:
-          1. Mengambil data dari External API & mapping ke Object Interface
-          2. Menggunakan Custom & Pre-built Async Function
-          3. Menggunakan fungsi .then(), .resolve(), dan .reject()
          ========================================================= */}
       <Text style={kostumStyles.sectionTitle}>
         Ulasan Penyewa (External API)
@@ -269,20 +374,17 @@ export default function KostumDetail() {
       )}
 
       {errorUlasan && (
-        <ErrorState
-          pesan={errorUlasan}
-          onRetry={muatUlasan}
-        />
+        <ErrorState pesan={errorUlasan} onRetry={muatUlasan} />
       )}
 
       {!isLoadingUlasan && !errorUlasan && (
         <>
           {ulasans.length === 0 ? (
-            <Text style={kostumStyles.text}>Belum ada ulasan untuk kostum ini.</Text>
+            <Text style={kostumStyles.text}>
+              Belum ada ulasan untuk kostum ini.
+            </Text>
           ) : (
-            ulasans.map((item) => (
-              <UlasanCard key={item.id} ulasan={item} />
-            ))
+            ulasans.map((item) => <UlasanCard key={item.id} ulasan={item} />)
           )}
         </>
       )}

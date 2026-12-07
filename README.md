@@ -1,4 +1,4 @@
-# 🎭 Chileorent Mobile (Modul 1, Modul 2, Modul 3 & Modul 4)
+# 🎭 Chileorent Mobile (Modul 1 – Modul 5)
 
 **Marketplace Sewa & Solusi Alih Fungsi Kostum Cosplay Terpercaya**
 
@@ -6,115 +6,71 @@ Aplikasi mobile menggunakan **Expo (React Native + TypeScript)** dengan tema dan
 
 ---
 
-## 🔐 Pemenuhan Implementasi Modul 4 (Authentication & Supabase Security)
+## 🛠️ Pemenuhan Saran Aslab & Rubrik Penilaian Modul 5
 
-Berikut adalah implementasi 4 pilar autentikasi sesuai modul:
+### A. Saran Aslab
+1. **Admin Page (`app/admin.tsx`)**
+   - Dilengkapi **Role Protection Guard** (`user?.user_metadata?.role === "admin"`), ringkasan metrik katalog, form tambah/edit kostum, pencarian, tombol seed data awal, dan verifikasi koneksi Supabase.
+   - Akun `admin` dapat langsung didaftarkan di halaman Register (`app/(auth)/login.tsx`) atau diaktifkan melalui tombol **Aktifkan Role Admin** (`supabase.auth.updateUser`).
+2. **Database Kostum & Login ke Supabase (`supabase/schema.sql`, `lib/supabase.ts`, `services/kostumService.ts`)**
+   - Skema tabel PostgreSQL `public.kostums` lengkap dengan Row Level Security (RLS), trigger `updated_at`, dan seed 6 data awal Chileorent.
+   - Katalog utama (`app/index.tsx`) dan detail kostum (`app/kostum/[idKostum].tsx`) membaca data langsung dari Supabase dengan fallback otomatis ke data lokal apabila tabel belum dibuat atau perangkat offline.
+3. **CRUD in Supabase (`services/kostumService.ts` & `app/admin.tsx`)**
+   - **Create**: `createKostum()` via `supabase.from("kostums").insert(...)`
+   - **Read**: `fetchKostums()` & `fetchKostumById()` via `supabase.from("kostums").select(...)`
+   - **Update**: `updateKostum()` via `supabase.from("kostums").update(...).eq("id_kostum", id)`
+   - **Delete**: `deleteKostum()` via `supabase.from("kostums").delete().eq("id_kostum", id)`
+
+### B. Rubrik Penilaian Modul 5 (Native Device Access & Dokumentasi)
+1. **Library Expo Device Access yang dibahas di Modul 5 (`app/device-access.tsx` & `app/admin.tsx`)**:
+   - `expo-camera`: Kamera QC kondisi fisik kostum (permission request, flip front/back, `takePictureAsync`, dan preview hasil foto).
+   - `expo-location`: Pengambilan titik koordinat GPS untuk lokasi COD/pickup (`requestForegroundPermissionsAsync`, `getCurrentPositionAsync`, `reverseGeocodeAsync`).
+   - `expo-document-picker`: Pemilih berkas dokumen kurasi/KYC/nota (`getDocumentAsync`).
+2. **Library Expo Device Access lainnya (di luar `location`, `camera`, `document-picker`)**:
+   - `expo-haptics`: Umpan balik getaran taktil pada aksi CRUD Supabase, filter status sewa, navigasi, dan salin clipboard.
+   - `expo-clipboard`: Salin-tempel informasi sewa kostum (`[idKostum].tsx`), koordinat GPS, metadata dokumen, dan ringkasan katalog.
+   - `expo-device`: Pembacaan profil hardware perangkat verifikator (`brand`, `modelName`, `osName`, `osVersion`, `isDevice`).
+   - `expo-network`: Pemantauan status koneksi internet dan tipe jaringan (`Wi-Fi`/`Cellular`) sebelum sinkronisasi database.
+3. **Dokumentasi PDF Alur Logika Kode (5–10 Halaman)**:
+   - Tersedia pada berkas [`Dokumentasi_Alur_Logika_Chileorent_Mobile.pdf`](./Dokumentasi_Alur_Logika_Chileorent_Mobile.pdf) sebanyak **8 halaman** yang mendokumentasikan arsitektur, alur autentikasi & route guard, alur data & async API, CRUD Supabase, serta integrasi Expo Device Access.
+
+---
+
+## 🔐 Pemenuhan Implementasi Modul 4 (Authentication & Supabase Security)
 
 | Komponen / Fitur | Lokasi File | Deskripsi Implementasi |
 |---|---|---|
-| **1. Secure Token Storage** | `lib/supabase.ts` | Menyimpan session JWT token Supabase secara aman menggunakan `expo-secure-store` (Hardware Vault terenkripsi pada Keychain iOS / Keystore Android) dengan fallback `localStorage` pada Web. Diintegrasikan langsung sebagai `storage` adapter saat inisialisasi singleton `createClient()`. |
-| **2. Supabase Auth Flow (Sign Up, Sign In, Sign Out, Loading States)** | `app/(auth)/login.tsx`<br>`app/_layout.tsx` | - **Sign Up**: `supabase.auth.signUp()` dilengkapi dengan data metadata pengguna (`callsign` dan `role`).<br>- **Sign In**: `supabase.auth.signInWithPassword()` untuk otentikasi akun terdaftar.<br>- **Sign Out**: `supabase.auth.signOut()` yang dapat dipicu dari tombol Keluar di header navigation.<br>- **Loading States**: Mengelola state `loading` dengan `ActivityIndicator` dan disabling button saat proses berlangsung. |
-| **3. Global AuthContext & Real-time Session Subscription** | `context/AuthContext.tsx` | - **Global State**: Mengelola `user`, `session`, dan status `isLoading` secara terpusat melalui `AuthProvider`.<br>- **Rehydration**: Mengambil session aktif dari SecureStore saat startup menggunakan `supabase.auth.getSession()`.<br>- **Real-time Listener**: Berlangganan event perubahan autentikasi secara live dengan `supabase.auth.onAuthStateChange()`.<br>- **Custom Hook**: Menyediakan `useAuth()` untuk konsumsi data autentikasi di seluruh komponen. |
-| **4. Route Protection Guards** | `app/_layout.tsx` | - Menggunakan `useSegments()` dan `useRouter()` untuk mendeteksi rute aktif.<br>- Menghalangi akses pengguna belum terautentikasi (`!session`) ke halaman katalog/detail dan mengalihkannya otomatis ke `/(auth)/login`.<br>- Mengalihkan pengguna yang sudah terautentikasi (`session`) dari halaman auth langsung ke katalog utama (`/`).<br>- Menampilkan loading splash selama rehidrasi session berlangsung. |
+| **1. Secure Token Storage** | `lib/supabase.ts` | Menyimpan session JWT token Supabase secara aman menggunakan `expo-secure-store` (Hardware Vault terenkripsi pada Keychain iOS / Keystore Android) dengan fallback `localStorage` pada Web. |
+| **2. Supabase Auth Flow** | `app/(auth)/login.tsx`<br>`app/_layout.tsx` | Sign Up dengan metadata (`callsign` & `role`: `penyewa`, `pemilik`, `admin`), Sign In (`signInWithPassword`), Sign Out (`signOut`), serta loading states. |
+| **3. Global AuthContext** | `context/AuthContext.tsx` | Rehidrasi session saat startup (`getSession`), langganan event real-time (`onAuthStateChange`), dan custom hook `useAuth()`. |
+| **4. Route Protection Guards** | `app/_layout.tsx`<br>`app/admin.tsx` | Gatekeeper navigasi (`!session` -> `/(auth)/login`, `session` di `(auth)` -> `/`) serta Role Guard pada Admin Panel. |
 
 ---
 
 ## 🌟 Pemenuhan Kriteria Penilaian Modul 3 (Asynchronous & API Call)
 
-| Kriteria Penilaian | Bobot | Lokasi Implementasi & Penjelasan |
-|---|---|---|
-| **1. Mengambil data dari External API dan memasukkannya ke dalam Object menggunakan Interface** | 10% | - **Interface**: `types/ulasan.ts` mendefinisikan `interface UlasanExternal`, `interface UserReviewer`, dan `interface ApiResponse<T>`.<br>- **External API**: `services/ulasanService.ts` memanggil endpoint publik `https://dummyjson.com/comments` dan memetakan datanya ke dalam Array of Object sesuai Interface. |
-| **2. Menggunakan Custom & Pre-built Async Function** | 10% | - **Pre-built Async Function**: `fetch()` bawaan JavaScript runtime digunakan untuk HTTP request ke endpoint API.<br>- **Custom Async Function**: `fetchUlasanKostum(idKostum)` pada `services/ulasanService.ts` yang mengintegrasikan timeout request, fetching, dan validasi data. |
-| **3. Menggunakan fungsi `.then()`, `.resolve()`, dan `.reject()`** | 10% | - **`resolve()` & `reject()`**: `services/api.ts` pada fungsi `requestDenganTimeout()` dan `validasiDataUlasan()` yang menggunakan constructor `new Promise((resolve, reject) => { ... })`. Menjalankan `resolve()` secara otomatis saat data berhasil diambil dari internet, dan `reject()` saat perangkat offline / koneksi timeout.<br>- **`.then()`**: Digunakan pada Promise chaining di `requestDenganTimeout()` dan `muatUlasan()` di `app/kostum/[idKostum].tsx` dengan `.catch()` untuk menangani rejection. |
+- **Interface & External API**: `types/ulasan.ts` (`UlasanExternal`, `UserReviewer`, `ApiResponse<T>`) & `services/ulasanService.ts` (`https://dummyjson.com/comments`).
+- **Custom & Pre-built Async Function**: `fetch()` bawaan JavaScript & `fetchUlasanKostum(idKostum)`.
+- **Promise `.then()`, `resolve()`, `reject()`**: `services/api.ts` (`requestDenganTimeout`, `validasiDataUlasan`) & `app/kostum/[idKostum].tsx`.
 
 ---
 
-## 📂 Struktur Folder
+## 🚀 Cara Menjalankan & Setup Supabase
 
-```text
-chileorent-mobile/
-├── app/
-│   ├── _layout.tsx          # Root Layout + Route Protection Guard (Gatekeeper) & AuthProvider
-│   ├── index.tsx            # Halaman utama katalog kostum + Banner user session & tombol Keluar
-│   ├── (auth)/
-│   │   └── login.tsx        # [Modul 4] Supabase Auth Flow (Sign In, Sign Up, Loading States)
-│   └── kostum/
-│       └── [idKostum].tsx   # Halaman detail kostum: filter sewa + ulasan External API (Modul 3)
-├── components/
-│   ├── index.ts             # Export seluruh komponen
-│   ├── KostumCard.tsx       # Komponen kartu kostum cosplay (Pressable)
-│   ├── KelengkapanCard.tsx  # Komponen kartu item kelengkapan kostum
-│   ├── SewaCard.tsx         # Komponen kartu riwayat & status sewa (Escrow)
-│   ├── UlasanCard.tsx       # [Modul 3] Komponen kartu ulasan penyewa dari API eksternal
-│   ├── LoadingIndicator.tsx # [Modul 3] Komponen indikator loading saat fetch data
-│   └── ErrorState.tsx       # [Modul 3] Komponen error state dengan tombol coba lagi (reject handler)
-├── constants/
-│   ├── index.ts             # Export seluruh data konstan
-│   ├── grade.ts             # Data standar mutu fisik kostum (Grade A/B/C)
-│   ├── kategori.ts          # Data kategori kostum (Anime, Game, VTuber, Tokusatsu)
-│   ├── kelengkapan.ts       # Data item kelengkapan per kostum
-│   ├── kostum.ts            # Data utama katalog kostum cosplay
-│   ├── pemilik.ts           # Data pemilik / mitra toko rental & titip sewa
-│   ├── seri.ts              # Data judul seri anime/game/vtuber
-│   ├── sewa.ts              # Data riwayat jadwal sewa & status Escrow per kostum
-│   └── ukuran.ts            # Data ukuran kostum (S, M, L, XL)
-├── context/
-│   ├── index.ts             # Export AuthContext & useAuth
-│   └── AuthContext.tsx      # [Modul 4] Global AuthContext & Real-time Session Subscription
-├── functions/
-│   ├── index.ts             # Export seluruh fungsi pencocok ID, filter & helper
-│   ├── formatHarga.ts       # Fungsi format angka ke Rupiah (Rp)
-│   ├── grade.ts             # Fungsi getGrade(idGrade)
-│   ├── kategori.ts          # Fungsi getKategori(idKategori)
-│   ├── kelengkapan.ts       # Fungsi getKelengkapansByKostum(idKostum)
-│   ├── pemilik.ts           # Fungsi getPemilik(idPemilik)
-│   ├── seri.ts              # Fungsi getSeri(idSeri)
-│   ├── sewa.ts              # Fungsi getSewasByKostum(idKostum) & filterSewas(data, filter)
-│   └── ukuran.ts            # Fungsi getUkuran(idUkuran)
-├── lib/
-│   ├── index.ts             # Export Supabase client & helper
-│   └── supabase.ts          # [Modul 4] Secure Token Storage (expo-secure-store) & Supabase Client
-├── services/
-│   ├── index.ts             # [Modul 3] Export seluruh service
-│   ├── api.ts               # [Modul 3] Custom Promise constructor: new Promise((resolve, reject) => ...)
-│   └── ulasanService.ts     # [Modul 3] Custom async function, fetch(), & .then() chaining
-├── styles/
-│   ├── index.ts             # Export seluruh style
-│   ├── auth.ts              # [Modul 4] StyleSheet untuk formulir login & register
-│   ├── kelengkapan.ts       # StyleSheet untuk KelengkapanCard
-│   ├── kostum.ts            # StyleSheet untuk halaman utama, detail, dan tombol filter
-│   ├── sewa.ts              # StyleSheet untuk SewaCard
-│   └── ulasan.ts            # [Modul 3] StyleSheet untuk UlasanCard, status loading & error
-└── types/
-    ├── index.ts             # Export seluruh tipe data TypeScript
-    ├── grade.ts             # Tipe Grade
-    ├── kategori.ts          # Tipe Kategori
-    ├── kelengkapan.ts       # Tipe Kelengkapan
-    ├── kostum.ts            # Tipe Kostum
-    ├── pemilik.ts           # Tipe Pemilik
-    ├── seri.ts              # Tipe Seri
-    ├── sewa.ts              # Tipe Sewa
-    ├── ukuran.ts            # Tipe Ukuran
-    └── ulasan.ts            # [Modul 3] Interface UserReviewer, UlasanExternal, & ApiResponse
-```
-
----
-
-## 🚀 Cara Menjalankan Aplikasi
-
-1. Pastikan file konfigurasi `.env` telah berisi kredensial Supabase:
-   ```env
-   EXPO_PUBLIC_SUPABASE_URL=https://ciyiahgvwskqukytteeo.supabase.co
-   EXPO_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_boRFxJSI_RWya8jLyFb1hQ_KH8fkHh_
+1. Pastikan dependensi terpasang:
+   ```bash
+   npm install
    ```
 
-2. Jalankan aplikasi dengan Expo:
+2. Buat proyek aktif di [Supabase](https://supabase.com), lalu buka **SQL Editor** dan jalankan seluruh isi berkas [`supabase/schema.sql`](./supabase/schema.sql) untuk membuat tabel `public.kostums`, RLS policies, dan 6 data awal.
+
+3. Isi berkas `.env` dengan URL dan Anon Key proyek Supabase Anda:
+   ```env
+   EXPO_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+   EXPO_PUBLIC_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
+   ```
+
+4. Jalankan aplikasi Expo:
    ```bash
    npx expo start
    ```
-
-3. Uji Alur Autentikasi & Proteksi Rute:
-   - **Route Guard**: Saat pertama kali dibuka tanpa session aktif, aplikasi otomatis diarahkan ke `/(auth)/login`.
-   - **Sign Up / Sign In**: Lakukan pendaftaran akun baru dengan nama/callsign dan role, atau login dengan akun terdaftar.
-   - **Secure Vault**: Session dan JWT token otomatis disimpan di SecureStore / Hardware Vault perangkat.
-   - **Katalog & Sign Out**: Setelah login, pengguna diarahkan ke beranda. Tombol **Keluar** di bagian kanan atas header akan memicu `signOut()`, menghapus session dari vault, dan secara otomatis mengembalikan tampilan ke layar login via Route Guard.

@@ -31,7 +31,7 @@ export default function LoginScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [callsign, setCallsign] = useState("");
-  const [selectedRole, setSelectedRole] = useState<"penyewa" | "pemilik">("penyewa");
+  const [selectedRole, setSelectedRole] = useState<"penyewa" | "pemilik" | "admin">("penyewa");
   const [isRegistering, setIsRegistering] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -215,7 +215,27 @@ export default function LoginScreen() {
                               authStyles.roleChipTextActive,
                           ]}
                         >
-                          🏪 Pemilik Kostum
+                          🏪 Pemilik
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={[
+                          authStyles.roleChip,
+                          selectedRole === "admin" && authStyles.roleChipActive,
+                        ]}
+                        onPress={() => setSelectedRole("admin")}
+                        disabled={loading}
+                        activeOpacity={0.7}
+                      >
+                        <Text
+                          style={[
+                            authStyles.roleChipText,
+                            selectedRole === "admin" &&
+                              authStyles.roleChipTextActive,
+                          ]}
+                        >
+                          👑 Admin
                         </Text>
                       </TouchableOpacity>
                     </View>
