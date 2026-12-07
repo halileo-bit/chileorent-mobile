@@ -1,43 +1,59 @@
 /* =========================================================
- * Root Layout & Route Protection Guards
- * Modul 4 & 5: Route Protection Guards, Global Auth Provider,
- * serta Registrasi Halaman Admin & Expo Device Access
+ * Root Layout & Role-Aware Route Protection Guards
+ * Mengikuti Web Chileorent:
+ * - Belum Login (!session) -> diarahkan ke /(auth)/login
+ * - Session Role "admin" -> diarahkan ke /admin (Admin Dashboard),
+ *   tidak mengakses menu publik Customer
+ * - Session Role "customer" -> diarahkan ke / (Beranda, Katalog,
+ *   Detail Kostum, Alih Fungsi, Dashboard Customer) & diblokir dari /admin
  * ========================================================= */
 
 import React, { useEffect } from "react";
 import { Stack, useRouter, useSegments } from "expo-router";
 import {
-  View,
   ActivityIndicator,
+  Alert,
+  StyleSheet,
   Text,
   TouchableOpacity,
-  StyleSheet,
-  Alert,
+  View,
 } from "react-native";
 import { AuthProvider, useAuth } from "@/context";
 
 function RootLayoutNav() {
-  const { session, isLoading, signOut } = useAuth();
+  const { session, isAdmin, isLoading, signOut } = useAuth();
   const segments = useSegments();
   const router = useRouter();
 
-  // ROUTE PROTECTION GUARD (GATEKEEPER)
+  // ROUTE & ROLE PROTECTION GATEKEEPER
   useEffect(() => {
     if (isLoading) return;
 
-    // Periksa apakah pengguna sedang berada di rute grup (auth)
-    const inAuthGroup = (segments[0] as string) === "(auth)";
+    const rootSeg = (segments[0] as string) || "";
+    const inAuthGroup = rootSeg === "(auth)";
+    const isAdminRoute = rootSeg === "admin";
+    const isCustomerOnlyRoute =
+      rootSeg === "" ||
+      rootSeg === "index" ||
+      rootSeg === "catalog" ||
+      rootSeg === "alih-fungsi" ||
+      rootSeg === "dashboard";
 
     if (!session && !inAuthGroup) {
-      // Pengguna belum login mencoba membuka halaman terproteksi -> redirect ke login
+      // Belum login -> wajib masuk Portal Otentikasi
       router.replace("/(auth)/login" as any);
     } else if (session && inAuthGroup) {
-      // Pengguna sudah login mencoba membuka layar login/register -> redirect ke beranda
+      // Sudah login -> arahkan sesuai peran session (Admin vs Customer)
+      router.replace((isAdmin ? "/admin" : "/") as any);
+    } else if (session && !isAdmin && isAdminRoute) {
+      // Customer mencoba mengakses Admin Dashboard -> blokir & kembalikan ke Beranda
       router.replace("/");
+    } else if (session && isAdmin && isCustomerOnlyRoute) {
+      // Sesuai Web Chileorent: Admin fokus di Admin Portal
+      router.replace("/admin" as any);
     }
-  }, [session, isLoading, segments, router]);
+  }, [session, isAdmin, isLoading, segments, router]);
 
-  // LOADING STATE SAAT MEMBACA HARDWARE VAULT
   if (isLoading) {
     return (
       <View style={styles.loadingContainer}>
@@ -50,7 +66,7 @@ function RootLayoutNav() {
   const handleHeaderSignOut = () => {
     Alert.alert(
       "Konfirmasi Keluar",
-      "Apakah Anda yakin ingin keluar dari akun Chileorent?",
+      "Apakah Anda yakin ingin keluar dari sesi Chileorent?",
       [
         { text: "Batal", style: "cancel" },
         {
@@ -64,7 +80,33 @@ function RootLayoutNav() {
     );
   };
 
-  // NAVIGATION STACK DENGAN ROUTE GUARDS
+  const renderHeaderRight = () => (
+    <View style={styles.headerRightRow}>
+      <View
+        style={[
+          styles.rolePill,
+          isAdmin ? styles.rolePillAdmin : styles.rolePillCustomer,
+        ]}
+      >
+        <Text
+          style={[
+            styles.rolePillText,
+            isAdmin ? styles.roleTextAdmin : styles.roleTextCustomer,
+          ]}
+        >
+          {isAdmin ? "👑 Admin" : "🎭 Customer"}
+        </Text>
+      </View>
+      <TouchableOpacity
+        onPress={handleHeaderSignOut}
+        style={styles.headerLogoutBtn}
+        activeOpacity={0.7}
+      >
+        <Text style={styles.headerLogoutText}>Keluar</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
   return (
     <Stack
       screenOptions={{
@@ -76,48 +118,59 @@ function RootLayoutNav() {
         },
       }}
     >
-      {/* Layar Autentikasi (Sign In & Sign Up) */}
+      {/* Portal Login & Register */}
       <Stack.Screen
         name="(auth)/login"
-        options={{
-          headerShown: false,
-        }}
+        options={{ headerShown: false }}
       />
 
-      {/* Layar Terproteksi: Katalog Utama */}
+      {/* Layar Pengguna / Customer (Sesuai Web Chileorent) */}
       <Stack.Screen
         name="index"
         options={{
           headerTitle: "Chileorent",
-          headerRight: () => (
-            <TouchableOpacity
-              onPress={handleHeaderSignOut}
-              style={styles.headerLogoutBtn}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.headerLogoutText}>Keluar</Text>
-            </TouchableOpacity>
-          ),
+          headerRight: renderHeaderRight,
         }}
       />
-
-      {/* Layar Terproteksi: Detail Kostum */}
+      <Stack.Screen
+        name="catalog"
+        options={{
+          headerTitle: "Katalog Sewa Kostum",
+          headerRight: renderHeaderRight,
+        }}
+      />
       <Stack.Screen
         name="kostum/[idKostum]"
         options={{
-          headerTitle: "Detail Kostum",
+          headerTitle: "Detail Sewa & Escrow",
+        }}
+      />
+      <Stack.Screen
+        name="alih-fungsi"
+        options={{
+          headerTitle: "Alih Fungsi Kostum (Nego 0-8%)",
+        }}
+      />
+      <Stack.Screen
+        name="dashboard"
+        options={{
+          headerTitle: "Dashboard Customer",
+          headerRight: renderHeaderRight,
         }}
       />
 
-      {/* Layar Terproteksi: Admin Page (CRUD Kostum Supabase) */}
+      {/* Layar Khusus Admin (Role Guarded) */}
       <Stack.Screen
         name="admin"
         options={{
-          headerTitle: "Admin Panel - CRUD Supabase",
+          headerTitle: "Chileorent Admin",
+          headerStyle: { backgroundColor: "#0f172a" },
+          headerTintColor: "#ffffff",
+          headerRight: renderHeaderRight,
         }}
       />
 
-      {/* Layar Terproteksi: Studio Expo Device Access (Modul 5) */}
+      {/* Layar Studio Expo Device Access (Modul 5) */}
       <Stack.Screen
         name="device-access"
         options={{
@@ -125,7 +178,6 @@ function RootLayoutNav() {
         }}
       />
 
-      {/* Layar Terproteksi: Catatan */}
       <Stack.Screen
         name="notes"
         options={{
@@ -136,7 +188,6 @@ function RootLayoutNav() {
   );
 }
 
-// WRAPPER ROOT UTAMA DENGAN AUTH PROVIDER
 export default function Layout() {
   return (
     <AuthProvider>
@@ -158,9 +209,35 @@ const styles = StyleSheet.create({
     color: "#64748b",
     fontWeight: "500",
   },
+  headerRightRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  rolePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  rolePillAdmin: {
+    backgroundColor: "rgba(245, 158, 11, 0.2)",
+  },
+  rolePillCustomer: {
+    backgroundColor: "#eef2ff",
+  },
+  rolePillText: {
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  roleTextAdmin: {
+    color: "#fcd34d",
+  },
+  roleTextCustomer: {
+    color: "#4338ca",
+  },
   headerLogoutBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: 8,
     backgroundColor: "#fee2e2",
   },

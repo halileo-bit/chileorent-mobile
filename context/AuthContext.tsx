@@ -1,11 +1,8 @@
 /* =========================================================
  * Global AuthContext & Real-time Session Subscription
- * Modul 4: Global AuthContext & Real-time Session Subscription
- * 
- * 1. AuthContext: Menyediakan state autentikasi terpusat (user, session, isLoading, signOut).
- * 2. Rehydration: Membaca session tersimpan dari Hardware Vault saat aplikasi dijalankan.
- * 3. Real-time Subscription: Mendengarkan event autentikasi secara live (SIGN_IN, SIGN_OUT, TOKEN_REFRESHED).
- * 4. Custom Hook: useAuth() untuk mempermudah akses di seluruh komponen dan screen.
+ * Mendukung 2 Peran Session sesuai Web Chileorent:
+ * - "customer": Pengguna (Cosplayer / Pemilik Rental Lama)
+ * - "admin": Administrator & Kurator Verifikasi Chileorent
  * ========================================================= */
 
 import React, {
@@ -18,10 +15,22 @@ import React, {
 import { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 
+export type UserRole = "admin" | "customer";
+
+export function resolveUserRole(user: User | null): UserRole {
+  const raw = String(user?.user_metadata?.role ?? "customer").toLowerCase();
+  if (raw === "admin" || raw === "owner_admin") {
+    return "admin";
+  }
+  return "customer";
+}
+
 // 1. AUTH CONTEXT INTERFACE
 export interface AuthContextType {
   user: User | null;
   session: Session | null;
+  role: UserRole;
+  isAdmin: boolean;
   isLoading: boolean;
   signOut: () => Promise<void>;
 }
@@ -43,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsLoading(false);
     });
 
-    // 3.2 Listen to real-time Auth events (SIGNED_IN, SIGNED_OUT, TOKEN_REFRESHED)
+    // 3.2 Listen to real-time Auth events (SIGNED_IN, SIGNED_OUT, TOKEN_REFRESHED, USER_UPDATED)
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -52,7 +61,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsLoading(false);
     });
 
-    // Cleanup subscription on unmount
     return () => {
       subscription.unsubscribe();
     };
@@ -68,8 +76,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const role = resolveUserRole(user);
+  const isAdmin = role === "admin";
+
   return (
-    <AuthContext.Provider value={{ user, session, isLoading, signOut }}>
+    <AuthContext.Provider
+      value={{ user, session, role, isAdmin, isLoading, signOut }}
+    >
       {children}
     </AuthContext.Provider>
   );

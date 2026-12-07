@@ -7,4 +7,5 @@ export const seris: Seri[] = [
     { idSeri: 4, namaSeri: "Jujutsu Kaisen" },
     { idSeri: 5, namaSeri: "Hololive Production" },
     { idSeri: 6, namaSeri: "Kamen Rider Geats" },
+    { idSeri: 7, namaSeri: "Spy x Family" },
 ];

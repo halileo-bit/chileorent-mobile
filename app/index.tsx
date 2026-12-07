@@ -1,17 +1,14 @@
-/* =================== TABLE OF CONTENT ================= 
-1.1: Import Section
-1.2: Default Function
-  2.1: Fetch Katalog Kostum dari Supabase + Network Check
-  2.2: Function to Open Kostum Detail Page
-  2.3: Main Render
-    3.1: Authenticated User Banner (Modul 4: AuthContext)
-    3.2: Quick Actions (Admin Page, Device Access, Notes)
-    3.3: Status Database Supabase & Jaringan
-    3.4: "Chileorent" Title & Subtitle Text
-    3.5: Map Kostum Data
-========================================================= */
+/* =========================================================
+ * Beranda Utama Chileorent (Customer Session)
+ * Mengikuti struktur E:\Programing Coding\Chileorent\index.html:
+ * - Hero Section & Highlight Ekosistem
+ * - Navigasi 4 Menu Web (Beranda, Katalog Sewa, Alih Fungsi 0-8%, Dashboard)
+ *   + Akses Modul 5 Device Studio
+ * - 6 Pilar Solusi Cerdas Chileorent
+ * - Katalog Terpopuler (Top 4 Kostum dari Supabase)
+ * - Alur Rekening Bersama Escrow & Standar Grade A/B/C
+ * ========================================================= */
 
-// 1.1: Import Section
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
@@ -32,31 +29,64 @@ import {
   triggerHaptic,
 } from "@/services";
 import type { NetworkStatusInfo } from "@/services";
-import { kostumStyles } from "@/styles";
 import type { Kostum } from "@/types";
 
-// 1.2: Default Function
+const PILLARS = [
+  {
+    icon: "🎭",
+    title: "1. Marketplace Sewa Kostum",
+    desc: "Katalog anime, game, VTuber & tokusatsu lengkap dengan ukuran & kelengkapan.",
+  },
+  {
+    icon: "🤝",
+    title: "2. Sistem Nego Fleksibel (0% - 8%)",
+    desc: "Tawar-menawar terkontrol agar nilai aset kostum tetap terlindungi.",
+  },
+  {
+    icon: "🛡️",
+    title: "3. Escrow & Fitur DP Booking",
+    desc: "Dana sewa, DP 30%/50%, & deposit aman di rekening bersama otomatis.",
+  },
+  {
+    icon: "🔄",
+    title: "4. Alih Fungsi Kostum",
+    desc: "Titip Sewa (70:30) atau Akuisisi Langsung Chileorent untuk rental tutup.",
+  },
+  {
+    icon: "✅",
+    title: "5. Pusat Verifikasi Grade A/B/C",
+    desc: "Kurasi kondisi fisik transparan serta verifikasi identitas KYC.",
+  },
+  {
+    icon: "📊",
+    title: "6. Manajemen Rental Pintar",
+    desc: "Lacak jadwal sewa, nomor resi pengiriman, dan status Escrow real-time.",
+  },
+];
+
 export default function Index() {
   const { user } = useAuth();
-  const [kostumList, setKostumList] = useState<Kostum[]>([]);
+  const [popularKostums, setPopularKostums] = useState<Kostum[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
   const [dataSource, setDataSource] = useState<"supabase" | "fallback">(
     "supabase"
   );
-  const [dbNote, setDbNote] = useState<string | undefined>(undefined);
   const [networkInfo, setNetworkInfo] = useState<NetworkStatusInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  // 2.1: Fetch data kostum dari Supabase setiap halaman difokuskan
-  const loadKatalog = useCallback(async () => {
+  const loadBeranda = useCallback(async () => {
     try {
       const [res, net] = await Promise.all([
         fetchKostums(),
         getDeviceNetworkStatus(),
       ]);
-      setKostumList(res.data);
+      const sorted = [...res.data]
+        .filter((k) => k.status !== "nonaktif")
+        .sort((a, b) => (b.jumlahSewa ?? 0) - (a.jumlahSewa ?? 0));
+      setTotalCount(sorted.length);
+      setPopularKostums(sorted.slice(0, 4));
       setDataSource(res.source);
-      setDbNote(res.errorMessage);
       setNetworkInfo(net);
     } finally {
       setLoading(false);
@@ -66,271 +96,448 @@ export default function Index() {
 
   useFocusEffect(
     useCallback(() => {
-      loadKatalog();
-    }, [loadKatalog])
+      loadBeranda();
+    }, [loadBeranda])
   );
 
   const onRefresh = () => {
     setRefreshing(true);
-    loadKatalog();
+    loadBeranda();
   };
 
-  // 2.2: Function to Open Kostum Detail Page
-  async function openKostum(idKostum: number) {
-    await triggerHaptic("light");
-    router.push(`/kostum/${idKostum}` as RelativePathString);
-  }
-
-  async function navigateWithHaptic(path: string) {
+  async function goTo(path: string) {
     await triggerHaptic("light");
     router.push(path as RelativePathString);
   }
 
   const callsign =
     user?.user_metadata?.callsign || user?.email?.split("@")[0] || "Cosplayer";
-  const userRole = String(user?.user_metadata?.role || "penyewa").toLowerCase();
 
-  const roleBadgeLabel =
-    userRole === "admin"
-      ? "👑 ADMIN"
-      : userRole === "pemilik"
-        ? "🏪 PEMILIK"
-        : "👤 PENYEWA";
-
-  // 2.3: Main Render
   return (
     <ScrollView
-      contentContainerStyle={kostumStyles.container}
+      contentContainerStyle={styles.container}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
       }
     >
-      {/* 3.1: Authenticated User Banner (Modul 4) */}
+      {/* USER SESSION BAR */}
       {user && (
-        <View style={userBannerStyles.bannerCard}>
-          <View style={userBannerStyles.leftSection}>
-            <Text style={userBannerStyles.greetingLabel}>
-              👋 Selamat Datang,
+        <View style={styles.sessionBar}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.sessionGreeting}>
+              Halo, <Text style={{ fontWeight: "800" }}>{callsign}</Text>
             </Text>
-            <Text style={userBannerStyles.callsignText}>{callsign}</Text>
-            <Text style={userBannerStyles.emailText}>{user.email}</Text>
+            <Text style={styles.sessionSub}>
+              {user.email} · {dataSource === "supabase" ? "Supabase Live" : "Fallback Lokal"} ·{" "}
+              {networkInfo?.isConnected ? networkInfo.networkType : "Offline"}
+            </Text>
           </View>
-          <View style={userBannerStyles.roleBadge}>
-            <Text style={userBannerStyles.roleBadgeText}>{roleBadgeLabel}</Text>
-          </View>
+          <Pressable
+            style={styles.dashboardChip}
+            onPress={() => goTo("/dashboard")}
+          >
+            <Text style={styles.dashboardChipText}>📊 Dashboard</Text>
+          </Pressable>
         </View>
       )}
 
-      {/* 3.2: Quick Actions (Admin Page, Device Access, Notes) */}
-      <View style={userBannerStyles.actionRow}>
-        <Pressable
-          style={[userBannerStyles.actionButton, userBannerStyles.adminAction]}
-          onPress={() => navigateWithHaptic("/admin")}
-        >
-          <Text style={userBannerStyles.adminActionText}>
-            👑 Admin Page (CRUD)
-          </Text>
-        </Pressable>
-
-        <Pressable
-          style={[userBannerStyles.actionButton, userBannerStyles.deviceAction]}
-          onPress={() => navigateWithHaptic("/device-access")}
-        >
-          <Text style={userBannerStyles.deviceActionText}>
-            📱 Device Access
-          </Text>
-        </Pressable>
-      </View>
-
-      <Pressable
-        style={userBannerStyles.notesButton}
-        onPress={() => navigateWithHaptic("/notes")}
-      >
-        <Text style={userBannerStyles.notesButtonText}>
-          📝 Buka Halaman Notes
-        </Text>
-      </Pressable>
-
-      {/* 3.3: Status Database Supabase & Jaringan */}
-      <View
-        style={[
-          userBannerStyles.dbBanner,
-          dataSource === "supabase"
-            ? userBannerStyles.dbBannerOk
-            : userBannerStyles.dbBannerWarn,
-        ]}
-      >
-        <Text style={userBannerStyles.dbTitle}>
-          {dataSource === "supabase"
-            ? `🟢 Database Supabase Aktif (${kostumList.length} kostum)`
-            : "🟡 Mode Fallback Lokal (Supabase belum aktif/offline)"}
-        </Text>
-        <Text style={userBannerStyles.dbMeta}>
-          Jaringan: {networkInfo?.isConnected ? "Online" : "Offline"} (
-          {networkInfo?.networkType ?? "UNKNOWN"})
-          {dbNote ? ` · ${dbNote}` : ""}
-        </Text>
-      </View>
-
-      {/* 3.4: "Chileorent" Title & Subtitle Text */}
-      <Text style={kostumStyles.title}>Daftar Kostum Chileorent</Text>
-      <Text style={kostumStyles.subtitle}>
-        Marketplace Sewa & Solusi Alih Fungsi Kostum Cosplay
-      </Text>
-
-      {/* 3.5: Map Kostum Data */}
-      {loading ? (
-        <View style={{ paddingVertical: 32, alignItems: "center" }}>
-          <ActivityIndicator size="large" color="#4f46e5" />
-          <Text style={{ marginTop: 10, color: "#64748b", fontSize: 13 }}>
-            Memuat katalog kostum dari Supabase...
+      {/* HERO SECTION (SESUAI WEB index.html) */}
+      <View style={styles.heroCard}>
+        <View style={styles.heroPill}>
+          <Text style={styles.heroPillText}>
+            Solusi Komunitas Cosplay &amp; Rental
           </Text>
         </View>
-      ) : kostumList.length === 0 ? (
-        <View style={kostumStyles.card}>
-          <Text style={{ fontWeight: "700", fontSize: 16, marginBottom: 4 }}>
-            Katalog Supabase Masih Kosong
-          </Text>
-          <Text style={{ color: "#64748b", fontSize: 13 }}>
-            Buka Admin Page untuk menambahkan kostum baru atau melakukan Seed 6
-            data awal ke Supabase.
+        <Text style={styles.heroTitle}>
+          Temukan Kostum Impianmu atau Putar Kembali Aset Kostum yang Menumpuk
+        </Text>
+        <Text style={styles.heroDesc}>
+          Ekosistem sewa kostum cosplay terverifikasi, perlindungan rekening
+          bersama (Escrow), serta alur alih fungsi kostum dengan sistem nego
+          fleksibel 0% hingga 8%.
+        </Text>
+
+        <View style={styles.heroActions}>
+          <Pressable
+            style={styles.heroPrimaryBtn}
+            onPress={() => goTo("/catalog")}
+          >
+            <Text style={styles.heroPrimaryBtnText}>Cari Kostum Cosplay</Text>
+          </Pressable>
+          <Pressable
+            style={styles.heroSecondaryBtn}
+            onPress={() => goTo("/alih-fungsi")}
+          >
+            <Text style={styles.heroSecondaryBtnText}>
+              Mulai Alih Fungsi
+            </Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.highlightGrid}>
+          <View style={styles.highlightBox}>
+            <Text style={styles.highlightVal}>100% Aman</Text>
+            <Text style={styles.highlightLbl}>Escrow Otomatis</Text>
+          </View>
+          <View style={styles.highlightBox}>
+            <Text style={styles.highlightVal}>0% - 8%</Text>
+            <Text style={styles.highlightLbl}>Nego Terkendali</Text>
+          </View>
+          <View style={styles.highlightBox}>
+            <Text style={styles.highlightVal}>Terverifikasi</Text>
+            <Text style={styles.highlightLbl}>Grade A / B / C</Text>
+          </View>
+          <View style={styles.highlightBox}>
+            <Text style={styles.highlightVal}>Anti-Nimbun</Text>
+            <Text style={styles.highlightLbl}>Reuse Eks-Rental</Text>
+          </View>
+        </View>
+      </View>
+
+      {/* MENU NAVIGASI CEPAT (SESUAI HEADER WEB + MODUL 5) */}
+      <View style={styles.quickNavGrid}>
+        <Pressable
+          style={styles.quickNavItem}
+          onPress={() => goTo("/catalog")}
+        >
+          <Text style={styles.quickNavEmoji}>🎭</Text>
+          <Text style={styles.quickNavLabel}>Katalog Sewa</Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.quickNavItem}
+          onPress={() => goTo("/alih-fungsi")}
+        >
+          <Text style={styles.quickNavEmoji}>🔄</Text>
+          <Text style={styles.quickNavLabel}>Alih Fungsi</Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.quickNavItem}
+          onPress={() => goTo("/dashboard")}
+        >
+          <Text style={styles.quickNavEmoji}>📊</Text>
+          <Text style={styles.quickNavLabel}>Dashboard Saya</Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.quickNavItem}
+          onPress={() => goTo("/device-access")}
+        >
+          <Text style={styles.quickNavEmoji}>📱</Text>
+          <Text style={styles.quickNavLabel}>Device Access</Text>
+        </Pressable>
+      </View>
+
+      {/* KATALOG TERPOPULER (TOP 4 DARI SUPABASE) */}
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionEyebrow}>KATALOG TERPOPULER</Text>
+        <Text style={styles.sectionTitle}>Kostum Cosplay Siap Sewa</Text>
+        <Text style={styles.sectionSub}>
+          Semua kostum telah melalui verifikasi fisik dan siap dipakai untuk
+          event atau sesi foto ({totalCount} tersedia).
+        </Text>
+      </View>
+
+      {loading ? (
+        <View style={{ paddingVertical: 28, alignItems: "center" }}>
+          <ActivityIndicator size="large" color="#4f46e5" />
+          <Text style={{ marginTop: 8, color: "#64748b", fontSize: 13 }}>
+            Mengambil katalog kostum dari Supabase...
           </Text>
         </View>
       ) : (
-        kostumList.map((kostum) => (
+        popularKostums.map((kostum) => (
           <KostumCard
             key={kostum.idKostum}
             kostum={kostum}
-            onPress={() => openKostum(kostum.idKostum)}
+            onPress={() => goTo(`/kostum/${kostum.idKostum}`)}
           />
         ))
       )}
+
+      <Pressable
+        style={styles.allCatalogBtn}
+        onPress={() => goTo("/catalog")}
+      >
+        <Text style={styles.allCatalogBtnText}>
+          Lihat Seluruh Katalog Kostum ({totalCount}) →
+        </Text>
+      </Pressable>
+
+      {/* 6 PILAR SOLUSI CERDAS CHILEORENT */}
+      <View style={[styles.sectionHeader, { marginTop: 20 }]}>
+        <Text style={styles.sectionEyebrow}>FITUR UNGGULAN</Text>
+        <Text style={styles.sectionTitle}>6 Pilar Solusi Cerdas Chileorent</Text>
+      </View>
+
+      <View style={styles.pillarGrid}>
+        {PILLARS.map((p) => (
+          <View key={p.title} style={styles.pillarCard}>
+            <Text style={styles.pillarIcon}>{p.icon}</Text>
+            <Text style={styles.pillarTitle}>{p.title}</Text>
+            <Text style={styles.pillarDesc}>{p.desc}</Text>
+          </View>
+        ))}
+      </View>
+
+      {/* ALUR REKENING BERSAMA OTOMATIS (ESCROW) */}
+      <View style={styles.escrowCard}>
+        <Text style={styles.escrowEyebrow}>PERLINDUNGAN FINANSIAL 100%</Text>
+        <Text style={styles.escrowTitle}>
+          Alur Rekening Bersama Otomatis (Escrow)
+        </Text>
+        <Text style={styles.escrowStep}>
+          1. Pemesanan &amp; Pembayaran — Biaya sewa/DP + deposit ditampung aman di Escrow.
+        </Text>
+        <Text style={styles.escrowStep}>
+          2. Verifikasi &amp; Pengiriman — Resi ekspedisi dicatat dan dipantau sistem.
+        </Text>
+        <Text style={styles.escrowStep}>
+          3. Penerimaan &amp; Pengecekan — Penyewa cek kelengkapan &amp; kondisi fisik.
+        </Text>
+        <Text style={styles.escrowStep}>
+          4. Pelepasan Dana &amp; Refund — Dana diteruskan ke pemilik &amp; deposit kembali 100%.
+        </Text>
+      </View>
     </ScrollView>
   );
 }
 
-const userBannerStyles = StyleSheet.create({
-  bannerCard: {
+const styles = StyleSheet.create({
+  container: {
+    padding: 16,
+    paddingBottom: 40,
+    backgroundColor: "#f8fafc",
+  },
+  sessionBar: {
     backgroundColor: "#ffffff",
     borderRadius: 12,
-    padding: 14,
+    padding: 12,
     marginBottom: 12,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    borderWidth: 1,
-    borderColor: "#e0e7ff",
-    shadowColor: "#4f46e5",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    elevation: 2,
+    gap: 8,
   },
-  leftSection: {
-    flex: 1,
-    marginRight: 8,
-  },
-  greetingLabel: {
-    fontSize: 12,
-    color: "#64748b",
-    fontWeight: "500",
-  },
-  callsignText: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#1e1b4b",
-    marginTop: 1,
-  },
-  emailText: {
-    fontSize: 11,
-    color: "#94a3b8",
-    marginTop: 2,
-  },
-  roleBadge: {
-    backgroundColor: "#eef2ff",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#c7d2fe",
-  },
-  roleBadgeText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#4338ca",
-    letterSpacing: 0.5,
-  },
-  actionRow: {
-    flexDirection: "row",
-    gap: 10,
-    marginBottom: 10,
-  },
-  actionButton: {
-    flex: 1,
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  adminAction: {
-    backgroundColor: "#4f46e5",
-  },
-  adminActionText: {
-    color: "#ffffff",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  deviceAction: {
-    backgroundColor: "#0f172a",
-  },
-  deviceActionText: {
-    color: "#ffffff",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  notesButton: {
-    backgroundColor: "#eef2ff",
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    marginBottom: 12,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#c7d2fe",
-  },
-  notesButtonText: {
-    color: "#4338ca",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  dbBanner: {
-    borderRadius: 10,
-    padding: 10,
-    marginBottom: 14,
-    borderWidth: 1,
-  },
-  dbBannerOk: {
-    backgroundColor: "#ecfdf5",
-    borderColor: "#a7f3d0",
-  },
-  dbBannerWarn: {
-    backgroundColor: "#fffbeb",
-    borderColor: "#fde68a",
-  },
-  dbTitle: {
-    fontSize: 12,
-    fontWeight: "700",
+  sessionGreeting: {
+    fontSize: 14,
     color: "#0f172a",
   },
-  dbMeta: {
+  sessionSub: {
     fontSize: 11,
-    color: "#475569",
+    color: "#64748b",
     marginTop: 2,
   },
+  dashboardChip: {
+    backgroundColor: "#eef2ff",
+    borderWidth: 1,
+    borderColor: "#c7d2fe",
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  dashboardChipText: {
+    color: "#4338ca",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  heroCard: {
+    backgroundColor: "#1e1b4b",
+    borderRadius: 18,
+    padding: 20,
+    marginBottom: 14,
+  },
+  heroPill: {
+    alignSelf: "flex-start",
+    backgroundColor: "rgba(99, 102, 241, 0.28)",
+    borderWidth: 1,
+    borderColor: "rgba(165, 180, 252, 0.4)",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginBottom: 10,
+  },
+  heroPillText: {
+    color: "#e0e7ff",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  heroTitle: {
+    color: "#ffffff",
+    fontSize: 21,
+    fontWeight: "800",
+    lineHeight: 27,
+    marginBottom: 8,
+  },
+  heroDesc: {
+    color: "#c7d2fe",
+    fontSize: 13,
+    lineHeight: 19,
+    marginBottom: 14,
+  },
+  heroActions: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 16,
+  },
+  heroPrimaryBtn: {
+    flex: 1,
+    backgroundColor: "#ffffff",
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: "center",
+  },
+  heroPrimaryBtnText: {
+    color: "#1e1b4b",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  heroSecondaryBtn: {
+    flex: 1,
+    backgroundColor: "#4f46e5",
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "rgba(199,210,254,0.35)",
+  },
+  heroSecondaryBtnText: {
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  highlightGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(165,180,252,0.22)",
+    paddingTop: 12,
+  },
+  highlightBox: {
+    width: "48%",
+  },
+  highlightVal: {
+    color: "#ffffff",
+    fontSize: 14,
+    fontWeight: "800",
+  },
+  highlightLbl: {
+    color: "#a5b4fc",
+    fontSize: 11,
+  },
+  quickNavGrid: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 18,
+  },
+  quickNavItem: {
+    flex: 1,
+    backgroundColor: "#ffffff",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    borderRadius: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 4,
+    alignItems: "center",
+  },
+  quickNavEmoji: {
+    fontSize: 18,
+    marginBottom: 4,
+  },
+  quickNavLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#1e293b",
+    textAlign: "center",
+  },
+  sectionHeader: {
+    marginBottom: 12,
+  },
+  sectionEyebrow: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#4f46e5",
+    letterSpacing: 0.8,
+  },
+  sectionTitle: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: "#0f172a",
+    marginTop: 2,
+  },
+  sectionSub: {
+    fontSize: 13,
+    color: "#64748b",
+    marginTop: 3,
+    lineHeight: 18,
+  },
+  allCatalogBtn: {
+    backgroundColor: "#4f46e5",
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: "center",
+    marginTop: 4,
+    marginBottom: 8,
+  },
+  allCatalogBtnText: {
+    color: "#ffffff",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  pillarGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    marginBottom: 18,
+  },
+  pillarCard: {
+    width: "48%",
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+  },
+  pillarIcon: {
+    fontSize: 22,
+    marginBottom: 6,
+  },
+  pillarTitle: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#0f172a",
+    marginBottom: 4,
+  },
+  pillarDesc: {
+    fontSize: 11,
+    color: "#475569",
+    lineHeight: 16,
+  },
+  escrowCard: {
+    backgroundColor: "#0f172a",
+    borderRadius: 16,
+    padding: 18,
+  },
+  escrowEyebrow: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#818cf8",
+    letterSpacing: 0.8,
+    marginBottom: 4,
+  },
+  escrowTitle: {
+    fontSize: 17,
+    fontWeight: "800",
+    color: "#ffffff",
+    marginBottom: 10,
+  },
+  escrowStep: {
+    fontSize: 12,
+    color: "#cbd5e1",
+    lineHeight: 18,
+    marginBottom: 6,
+  },
 });
-
-/* ======================== EXPLANATION ========================
-[1]: Mengambil daftar kostum cosplay dari tabel `kostums` Supabase melalui fetchKostums()
-dengan fallback otomatis ke @/constants apabila offline/belum di-seed, lalu merender KostumCard.
-=================================================================*/

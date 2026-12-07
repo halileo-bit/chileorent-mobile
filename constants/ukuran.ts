@@ -5,4 +5,5 @@ export const ukurans: Ukuran[] = [
     { idUkuran: 2, namaUkuran: "M" },
     { idUkuran: 3, namaUkuran: "L" },
     { idUkuran: 4, namaUkuran: "XL" },
+    { idUkuran: 5, namaUkuran: "Custom" },
 ];

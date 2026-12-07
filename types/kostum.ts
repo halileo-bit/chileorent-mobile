@@ -1,14 +1,30 @@
 export type KostumStatus = "tersedia" | "disewa" | "alih_fungsi" | "nonaktif";
+export type KostumKategoriKey = "anime" | "game" | "vtuber" | "tokusatsu" | "original";
+export type KostumUkuranKey = "S" | "M" | "L" | "XL" | "Custom";
+export type KostumGradeKey = "A" | "B" | "C";
+export type KostumGenderKey = "female" | "male" | "unisex";
 
 export type Kostum = {
     idKostum: number;
+    kodeKostum?: string | null;
     namaKostum: string;
+    karakter?: string;
+    seri?: string;
+    kategori?: KostumKategoriKey;
+    ukuran?: KostumUkuranKey;
+    gender?: KostumGenderKey;
+    grade?: KostumGradeKey;
+    pemilik?: string;
     idSeri: number;
     idKategori: number;
     idUkuran: number;
     idGrade: number;
     idPemilik: number;
     hargaSewa: number;
+    kelengkapan?: string[];
+    rating?: number;
+    jumlahSewa?: number;
+    gambarUrl?: string | null;
     status?: KostumStatus;
     deskripsi?: string;
     fotoVerifikasiUri?: string | null;
@@ -21,12 +37,23 @@ export type Kostum = {
 
 export type KostumInput = {
     namaKostum: string;
+    karakter?: string;
+    seri?: string;
+    kategori?: KostumKategoriKey;
+    ukuran?: KostumUkuranKey;
+    gender?: KostumGenderKey;
+    grade?: KostumGradeKey;
+    pemilik?: string;
     idSeri: number;
     idKategori: number;
     idUkuran: number;
     idGrade: number;
     idPemilik: number;
     hargaSewa: number;
+    kelengkapan?: string[];
+    rating?: number;
+    jumlahSewa?: number;
+    gambarUrl?: string | null;
     status?: KostumStatus;
     deskripsi?: string;
     fotoVerifikasiUri?: string | null;
