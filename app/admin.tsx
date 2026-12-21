@@ -52,9 +52,11 @@ import {
   generateResiNumber,
   getDeviceHardwareProfile,
   getDeviceNetworkStatus,
+  NOTIFICATION_CHANNELS,
   pickCuratedDocument,
   releaseEscrowTransaction,
   seedInitialKostums,
+  sendLocalNotificationNow,
   triggerHaptic,
   updateKostum,
   updateRentalTracking,
@@ -379,6 +381,12 @@ export default function AdminDashboardScreen() {
           : "Menunggu Revisi Penjual"
       );
       await triggerHaptic("success");
+      sendLocalNotificationNow({
+        title: approve ? "✅ Kurasi Alih Fungsi Disetujui" : "📝 Revisi Kurasi Dikirim",
+        body: `${item.kodePengajuan} (${item.karakter}) → ${approve ? gradeLabel : "Perlu Revisi"}`,
+        channelId: NOTIFICATION_CHANNELS.kurasi,
+        data: { route: "/admin", kodePengajuan: item.kodePengajuan },
+      }).catch(() => {});
       Alert.alert(
         approve ? "Kurasi Disetujui" : "Catatan Revisi Dikirim",
         `${item.kodePengajuan} diperbarui menjadi ${approve ? gradeLabel : "Perlu Revisi"}.`
@@ -395,6 +403,12 @@ export default function AdminDashboardScreen() {
     try {
       await releaseEscrowTransaction(eItem.idEscrow);
       await triggerHaptic("success");
+      sendLocalNotificationNow({
+        title: `🛡️ Dana Escrow ${eItem.kodeEscrow} Dilepas`,
+        body: `Dana sebesar ${formatRupiah(eItem.nominalEscrow)} dicairkan ke ${eItem.namaPemilik}.`,
+        channelId: NOTIFICATION_CHANNELS.transaksi,
+        data: { route: "/admin", kodeEscrow: eItem.kodeEscrow },
+      }).catch(() => {});
       Alert.alert(
         "Escrow Dilepas",
         `Dana ${eItem.kodeEscrow} diteruskan ke pemilik & deposit di-refund.`
@@ -412,6 +426,12 @@ export default function AdminDashboardScreen() {
     try {
       await updateRentalTracking(r.idRental, resi);
       await triggerHaptic("success");
+      sendLocalNotificationNow({
+        title: `📦 Resi Pengiriman ${r.kodeBooking} Diperbarui`,
+        body: `${r.namaKostum} dikirim dengan resi ${resi}.`,
+        channelId: NOTIFICATION_CHANNELS.transaksi,
+        data: { route: "/admin", kodeBooking: r.kodeBooking, resi },
+      }).catch(() => {});
       Alert.alert(
         "Resi Disimpan",
         `Nomor resi ${resi} untuk ${r.kodeBooking} tersinkron ke Dashboard Customer.`
@@ -485,6 +505,26 @@ export default function AdminDashboardScreen() {
           >
             <Text style={{ color: "#e2e8f0", fontSize: 12, fontWeight: "700" }}>
               📱 Buka Studio Device Access (Camera QC, GPS, Document, Hardware)
+            </Text>
+          </Pressable>
+
+          <Pressable
+            style={{
+              marginTop: 8,
+              backgroundColor: "#312e81",
+              borderWidth: 1,
+              borderColor: "#4f46e5",
+              borderRadius: 10,
+              paddingVertical: 9,
+              alignItems: "center",
+            }}
+            onPress={() => {
+              triggerHaptic("light");
+              router.push("/notifications" as any);
+            }}
+          >
+            <Text style={{ color: "#e0e7ff", fontSize: 12, fontWeight: "700" }}>
+              🔔 Pusat Notifikasi, Token Push &amp; Remote Push (Modul 6)
             </Text>
           </Pressable>
         </View>

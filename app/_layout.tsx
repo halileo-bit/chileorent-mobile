@@ -18,7 +18,8 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { AuthProvider, useAuth } from "@/context";
+import { AuthProvider, NotificationProvider, useAuth } from "@/context";
+import { InAppNotificationBanner } from "@/components";
 
 function RootLayoutNav() {
   const { session, isAdmin, isLoading, signOut } = useAuth();
@@ -178,6 +179,14 @@ function RootLayoutNav() {
         }}
       />
 
+      {/* Layar Pusat Notifikasi & Push Notifications (Modul 6) */}
+      <Stack.Screen
+        name="notifications"
+        options={{
+          headerTitle: "Notifikasi & Push (Modul 6)",
+        }}
+      />
+
       <Stack.Screen
         name="notes"
         options={{
@@ -191,7 +200,10 @@ function RootLayoutNav() {
 export default function Layout() {
   return (
     <AuthProvider>
-      <RootLayoutNav />
+      <NotificationProvider>
+        <RootLayoutNav />
+        <InAppNotificationBanner />
+      </NotificationProvider>
     </AuthProvider>
   );
 }

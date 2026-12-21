@@ -229,6 +229,36 @@ export default function Index() {
         </Pressable>
       </View>
 
+      {/* AKSES MODUL 6: NOTIFIKASI LOKAL, PUSH TOKEN & ROUTING */}
+      <Pressable
+        style={{
+          backgroundColor: "#eef2ff",
+          borderWidth: 1,
+          borderColor: "#c7d2fe",
+          borderRadius: 12,
+          paddingVertical: 11,
+          paddingHorizontal: 14,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          marginTop: -8,
+          marginBottom: 18,
+        }}
+        onPress={() => goTo("/notifications")}
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 13, fontWeight: "800", color: "#312e81" }}>
+            🔔 Notifikasi &amp; Push Notifications (Modul 6)
+          </Text>
+          <Text style={{ fontSize: 11, color: "#4338ca", marginTop: 2 }}>
+            Uji notifikasi lokal terjadwal, token push, remote push &amp; routing
+          </Text>
+        </View>
+        <Text style={{ fontSize: 14, fontWeight: "800", color: "#4f46e5" }}>
+          Buka →
+        </Text>
+      </Pressable>
+
       {/* KATALOG TERPOPULER (TOP 4 DARI SUPABASE) */}
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionEyebrow}>KATALOG TERPOPULER</Text>

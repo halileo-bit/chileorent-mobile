@@ -32,6 +32,8 @@ import {
   fetchKostumById,
   fetchUlasanKostum,
   generateBookingCode,
+  NOTIFICATION_CHANNELS,
+  scheduleNotificationInSeconds,
   triggerHaptic,
 } from "@/services";
 import { kostumStyles } from "@/styles";
@@ -287,9 +289,22 @@ export default function KostumDetail() {
       );
 
       await triggerHaptic("success");
+      scheduleNotificationInSeconds({
+        title: `⏰ Pengingat Jadwal Sewa ${kodeBooking}`,
+        body: `${kostum.namaKostum} aktif di Escrow (${schemeLabel}). Ketuk untuk cek resi di Dashboard.`,
+        seconds: 5,
+        channelId: NOTIFICATION_CHANNELS.pengingat,
+        data: {
+          route: "/dashboard",
+          tab: "rent",
+          idKostum: kostum.idKostum,
+          kodeBooking,
+        },
+      }).catch(() => {});
+
       Alert.alert(
         "✅ Booking Escrow Dikonfirmasi!",
-        `ID Booking: ${kodeBooking}\nKostum: ${kostum.namaKostum}\nSkema: ${schemeLabel}\nTotal Transfer ke Escrow: ${formatRupiah(currentPayment)}`,
+        `ID Booking: ${kodeBooking}\nKostum: ${kostum.namaKostum}\nSkema: ${schemeLabel}\nTotal Transfer ke Escrow: ${formatRupiah(currentPayment)}\n\nNotifikasi pengingat jadwal dijadwalkan dalam 5 detik.`,
         [
           {
             text: "Lihat Dashboard Saya",

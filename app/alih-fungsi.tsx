@@ -28,7 +28,9 @@ import {
   createRepurposingSubmission,
   fetchCurrentPickupLocation,
   generateRepurposingCode,
+  NOTIFICATION_CHANNELS,
   pickCuratedDocument,
+  scheduleNotificationInSeconds,
   triggerHaptic,
 } from "@/services";
 import type { RepurposingScheme } from "@/types";
@@ -192,9 +194,21 @@ export default function AlihFungsiScreen() {
       );
 
       await triggerHaptic("success");
+      scheduleNotificationInSeconds({
+        title: `🔄 Pengajuan Alih Fungsi ${kodePengajuan}`,
+        body: `${karakter.trim()} (${labelSkema}) sedang dalam proses Kurasi Admin.`,
+        seconds: 5,
+        channelId: NOTIFICATION_CHANNELS.kurasi,
+        data: {
+          route: "/dashboard",
+          tab: "alih",
+          kodePengajuan,
+        },
+      }).catch(() => {});
+
       Alert.alert(
         "✅ Pengajuan Alih Fungsi Terkirim!",
-        `ID: ${kodePengajuan}\nKarakter: ${karakter}\nSkema: ${labelSkema}\nBatas Nego: ${toleransiNego}% (Min ${formatRupiah(hargaTerendah)})\n\nPengajuan masuk ke Antrean Kurasi Admin.`,
+        `ID: ${kodePengajuan}\nKarakter: ${karakter}\nSkema: ${labelSkema}\nBatas Nego: ${toleransiNego}% (Min ${formatRupiah(hargaTerendah)})\n\nPengajuan masuk ke Antrean Kurasi Admin & notifikasi pengingat dijadwalkan.`,
         [
           {
             text: "Lihat Dashboard Saya",

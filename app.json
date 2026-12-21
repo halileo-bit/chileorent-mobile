@@ -56,7 +56,14 @@
           "locationWhenInUsePermission": "Izinkan Chileorent mengakses GPS untuk menentukan titik COD/pickup kostum."
         }
       ],
-      "expo-document-picker"
+      "expo-document-picker",
+      [
+        "expo-notifications",
+        {
+          "color": "#4f46e5",
+          "defaultChannel": "chileorent-transaksi"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
