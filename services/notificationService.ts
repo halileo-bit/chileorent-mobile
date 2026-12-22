@@ -134,46 +134,52 @@ export function configureForegroundNotificationHandler(): void {
 export async function ensureNotificationChannelsAsync(): Promise<boolean> {
   if (Platform.OS !== "android") return Platform.OS !== "web";
 
-  await Notifications.setNotificationChannelAsync(
-    NOTIFICATION_CHANNELS.transaksi,
-    {
-      name: "Transaksi Sewa & Escrow",
-      description:
-        "Notifikasi konfirmasi booking sewa, DP, pelepasan Escrow, dan nomor resi.",
-      importance: Notifications.AndroidImportance.MAX,
-      vibrationPattern: [0, 250, 250, 250],
-      lightColor: "#4f46e5",
-      sound: "default",
-    }
-  );
+  try {
+    await Notifications.setNotificationChannelAsync(
+      NOTIFICATION_CHANNELS.transaksi,
+      {
+        name: "Transaksi Sewa & Escrow",
+        description:
+          "Notifikasi konfirmasi booking sewa, DP, pelepasan Escrow, dan nomor resi.",
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 250, 250, 250],
+        lightColor: "#4f46e5",
+        sound: "default",
+      }
+    );
 
-  await Notifications.setNotificationChannelAsync(
-    NOTIFICATION_CHANNELS.pengingat,
-    {
-      name: "Pengingat Jadwal Sewa",
-      description:
-        "Pengingat otomatis jadwal pengiriman H-1 dan pengembalian kostum.",
-      importance: Notifications.AndroidImportance.HIGH,
-      vibrationPattern: [0, 200, 150, 200],
-      lightColor: "#059669",
-      sound: "default",
-    }
-  );
+    await Notifications.setNotificationChannelAsync(
+      NOTIFICATION_CHANNELS.pengingat,
+      {
+        name: "Pengingat Jadwal Sewa",
+        description:
+          "Pengingat otomatis jadwal pengiriman H-1 dan pengembalian kostum.",
+        importance: Notifications.AndroidImportance.HIGH,
+        vibrationPattern: [0, 200, 150, 200],
+        lightColor: "#059669",
+        sound: "default",
+      }
+    );
 
-  await Notifications.setNotificationChannelAsync(
-    NOTIFICATION_CHANNELS.kurasi,
-    {
-      name: "Kurasi Alih Fungsi & Admin",
-      description:
-        "Pembaruan status kurasi Grade A/B/C alih fungsi dan kontrol inventaris.",
-      importance: Notifications.AndroidImportance.DEFAULT,
-      vibrationPattern: [0, 250],
-      lightColor: "#d97706",
-      sound: "default",
-    }
-  );
+    await Notifications.setNotificationChannelAsync(
+      NOTIFICATION_CHANNELS.kurasi,
+      {
+        name: "Kurasi Alih Fungsi & Admin",
+        description:
+          "Pembaruan status kurasi Grade A/B/C alih fungsi dan kontrol inventaris.",
+        importance: Notifications.AndroidImportance.DEFAULT,
+        vibrationPattern: [0, 250],
+        lightColor: "#d97706",
+        sound: "default",
+      }
+    );
 
-  return true;
+    return true;
+  } catch {
+    // Pada Expo Go Android SDK tertentu, NotificationsChannelsProvider tidak tersedia;
+    // notifikasi lokal tetap berjalan memakai default/fallback channel sistem OS.
+    return false;
+  }
 }
 
 /**
@@ -184,21 +190,25 @@ export async function requestNotificationPermissionAsync(): Promise<string> {
     return "web-unsupported";
   }
 
-  const existing = await Notifications.getPermissionsAsync();
-  let finalStatus = existing.status;
+  try {
+    const existing = await Notifications.getPermissionsAsync();
+    let finalStatus = existing.status;
 
-  if (existing.status !== "granted") {
-    const requested = await Notifications.requestPermissionsAsync({
-      ios: {
-        allowAlert: true,
-        allowBadge: true,
-        allowSound: true,
-      },
-    });
-    finalStatus = requested.status;
+    if (existing.status !== "granted") {
+      const requested = await Notifications.requestPermissionsAsync({
+        ios: {
+          allowAlert: true,
+          allowBadge: true,
+          allowSound: true,
+        },
+      });
+      finalStatus = requested.status;
+    }
+
+    return finalStatus;
+  } catch {
+    return "denied";
   }
-
-  return finalStatus;
 }
 
 /**
@@ -217,7 +227,7 @@ export async function sendLocalNotificationNow(
     };
   }
 
-  await ensureNotificationChannelsAsync();
+  const channelsReady = await ensureNotificationChannelsAsync();
   const status = await requestNotificationPermissionAsync();
   if (status !== "granted") {
     throw new Error(
@@ -226,7 +236,7 @@ export async function sendLocalNotificationNow(
   }
 
   const trigger: Notifications.NotificationTriggerInput =
-    Platform.OS === "android" ? { channelId } : null;
+    Platform.OS === "android" && channelsReady ? { channelId } : null;
 
   const identifier = await Notifications.scheduleNotificationAsync({
     content: {
@@ -274,7 +284,7 @@ export async function scheduleNotificationInSeconds(
     };
   }
 
-  await ensureNotificationChannelsAsync();
+  const channelsReady = await ensureNotificationChannelsAsync();
   const status = await requestNotificationPermissionAsync();
   if (status !== "granted") {
     throw new Error(
@@ -286,7 +296,7 @@ export async function scheduleNotificationInSeconds(
     type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
     seconds: safeSeconds,
     repeats: Boolean(payload.repeats),
-    ...(Platform.OS === "android" ? { channelId } : {}),
+    ...(Platform.OS === "android" && channelsReady ? { channelId } : {}),
   };
 
   const identifier = await Notifications.scheduleNotificationAsync({
@@ -320,34 +330,46 @@ export async function getPendingScheduledNotifications(): Promise<
 > {
   if (Platform.OS === "web") return [];
 
-  const list = await Notifications.getAllScheduledNotificationsAsync();
-  return list.map((item) => {
-    const triggerAny = item.trigger as unknown as Record<string, unknown> | null;
-    const secs =
-      triggerAny && typeof triggerAny.seconds === "number"
-        ? `Setiap / dalam ${triggerAny.seconds} dtk`
-        : String(triggerAny?.type ?? "Terjadwal");
+  try {
+    const list = await Notifications.getAllScheduledNotificationsAsync();
+    return list.map((item) => {
+      const triggerAny = item.trigger as unknown as Record<string, unknown> | null;
+      const secs =
+        triggerAny && typeof triggerAny.seconds === "number"
+          ? `Setiap / dalam ${triggerAny.seconds} dtk`
+          : String(triggerAny?.type ?? "Terjadwal");
 
-    return {
-      identifier: item.identifier,
-      title: item.content.title ?? "(Tanpa Judul)",
-      body: item.content.body ?? "",
-      data: (item.content.data as Record<string, unknown>) ?? {},
-      triggerDescription: secs,
-    };
-  });
+      return {
+        identifier: item.identifier,
+        title: item.content.title ?? "(Tanpa Judul)",
+        body: item.content.body ?? "",
+        data: (item.content.data as Record<string, unknown>) ?? {},
+        triggerDescription: secs,
+      };
+    });
+  } catch {
+    return [];
+  }
 }
 
 export async function cancelScheduledNotification(
   identifier: string
 ): Promise<void> {
   if (Platform.OS === "web") return;
-  await Notifications.cancelScheduledNotificationAsync(identifier);
+  try {
+    await Notifications.cancelScheduledNotificationAsync(identifier);
+  } catch {
+    // Aman dilewati
+  }
 }
 
 export async function cancelAllScheduledNotifications(): Promise<void> {
   if (Platform.OS === "web") return;
-  await Notifications.cancelAllScheduledNotificationsAsync();
+  try {
+    await Notifications.cancelAllScheduledNotificationsAsync();
+  } catch {
+    // Aman dilewati
+  }
 }
 
 /**
@@ -529,9 +551,14 @@ export async function registerForPushNotificationsAsync(params?: {
       devicePushToken,
       syncedToSupabase: false,
       supabaseSyncMessage: "Tidak ada ExpoPushToken untuk disinkronkan.",
-      statusMessage:
-        "Izin & Android Notification Channels aktif, namun ExpoPushToken belum dapat diterbitkan pada environment saat ini.",
-      environmentHint,
+      statusMessage: channelsReady
+        ? "Izin & Android Notification Channels aktif, namun ExpoPushToken belum dapat diterbitkan pada environment saat ini."
+        : "Izin notifikasi aktif (memakai fallback channel sistem Expo Go), namun ExpoPushToken membutuhkan Development Build.",
+      environmentHint:
+        environmentHint ??
+        (Platform.OS === "android" && !channelsReady
+          ? "Expo Go Android SDK 57 membatasi NotificationsChannelsProvider & remote push. Notifikasi lokal/terjadwal tetap berjalan, sedangkan custom channels & ExponentPushToken penuh aktif di Development Build."
+          : undefined),
     };
   }
 

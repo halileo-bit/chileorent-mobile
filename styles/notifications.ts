@@ -229,6 +229,12 @@ export const notificationStyles = StyleSheet.create({
     fontSize: 11,
     color: "#0f172a",
   },
+  monoInline: {
+    fontFamily: "monospace",
+    fontSize: 11,
+    color: "#312e81",
+    backgroundColor: "#f1f5f9",
+  },
   listItem: {
     backgroundColor: "#f8fafc",
     borderWidth: 1,

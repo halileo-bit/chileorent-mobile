@@ -288,14 +288,23 @@ export default function NotificationsScreen() {
 
   // HANDLER TAB 2: REGISTRASI TOKEN PUSH
   const handleRegisterToken = async () => {
-    const res = await refreshRegistration(manualProjectId);
-    if (res.expoPushToken) {
-      await triggerHaptic("success");
-      setCustomTargetToken(res.expoPushToken);
-    } else {
-      await triggerHaptic("warning");
+    try {
+      const res = await refreshRegistration(manualProjectId);
+      if (res.expoPushToken) {
+        await triggerHaptic("success");
+        setCustomTargetToken(res.expoPushToken);
+      } else {
+        await triggerHaptic("warning");
+      }
+      await loadTokenDirectory();
+    } catch (err: any) {
+      await triggerHaptic("error");
+      Alert.alert(
+        "Info Registrasi Push",
+        err?.message ||
+          "Pendaftaran token membutuhkan perangkat fisik / Development Build."
+      );
     }
-    await loadTokenDirectory();
   };
 
   // HANDLER TAB 3: KIRIM REMOTE PUSH
@@ -392,7 +401,7 @@ export default function NotificationsScreen() {
               </Text>
               <Text style={styles.cardDesc}>
                 Uji pemicu instan maupun penjadwalan berbasis interval detik (
-                <code>TIME_INTERVAL</code>) menggunakan 3 Android Notification
+                <Text style={styles.monoInline}>TIME_INTERVAL</Text>) menggunakan 3 Android Notification
                 Channels khusus Chileorent.
               </Text>
 
@@ -575,7 +584,7 @@ export default function NotificationsScreen() {
               </View>
               <Text style={styles.cardDesc}>
                 Menampilkan daftar pengingat aktif dari{" "}
-                <code>getAllScheduledNotificationsAsync()</code>.
+                <Text style={styles.monoInline}>getAllScheduledNotificationsAsync()</Text>.
               </Text>
 
               {loadingPending ? (
@@ -632,8 +641,8 @@ export default function NotificationsScreen() {
               <Text style={styles.cardTitle}>2. Pendaftaran Token Push</Text>
               <Text style={styles.cardDesc}>
                 Meminta izin notifikasi runtime, menyiapkan Channel Android,
-                mengambil <code>ExponentPushToken</code>, dan menyinkronkan ke
-                tabel Supabase <code>public.push_tokens</code>.
+                mengambil <Text style={styles.monoInline}>ExponentPushToken</Text>, dan menyinkronkan ke
+                tabel Supabase <Text style={styles.monoInline}>public.push_tokens</Text>.
               </Text>
 
               <Text style={styles.label}>
@@ -693,7 +702,9 @@ export default function NotificationsScreen() {
                   </Text>
                   <Text style={styles.listBody}>
                     • Android Channels:{" "}
-                    {registration.channelsReady ? "3 Channel Siap" : "Non-Android / Web"}
+                    {registration.channelsReady
+                      ? "3 Channel Siap"
+                      : "Fallback Channel Sistem (Expo Go / Web)"}
                   </Text>
                   <Text style={styles.listBody}>
                     • EAS Project ID: {registration.projectId ?? "(belum diset)"}
@@ -780,7 +791,7 @@ export default function NotificationsScreen() {
               </View>
               <Text style={styles.cardDesc}>
                 Menampilkan token Customer &amp; Admin yang tersimpan pada{" "}
-                <code>public.push_tokens</code>.
+                <Text style={styles.monoInline}>public.push_tokens</Text>.
               </Text>
 
               {tokensNote && (
@@ -840,7 +851,7 @@ export default function NotificationsScreen() {
               </Text>
               <Text style={styles.cardDesc}>
                 Mengirim HTTP POST langsung ke Expo Push API (
-                <code>https://exp.host/--/api/v2/push/send</code>) dengan payload
+                <Text style={styles.monoInline}>https://exp.host/--/api/v2/push/send</Text>) dengan payload
                 deep-link menuju halaman Chileorent.
               </Text>
 
@@ -948,7 +959,7 @@ export default function NotificationsScreen() {
               </Text>
               <Text style={styles.cardDesc}>
                 Salin JSON berikut untuk pengujian manual melalui web{" "}
-                <code>https://expo.dev/notifications</code>.
+                <Text style={styles.monoInline}>https://expo.dev/notifications</Text>.
               </Text>
               <View style={styles.infoBox}>
                 <Text selectable style={styles.monoText}>
@@ -987,10 +998,10 @@ export default function NotificationsScreen() {
                 4. Penerima Pemberitahuan &amp; Perutean Dalam Aplikasi
               </Text>
               <Text style={styles.cardDesc}>
-                Listener global di <code>NotificationContext</code> menangkap{" "}
-                <code>addNotificationReceivedListener</code>,{" "}
-                <code>addNotificationResponseReceivedListener</code>, dan{" "}
-                <code>getLastNotificationResponseAsync</code> lalu meneruskan
+                Listener global di <Text style={styles.monoInline}>NotificationContext</Text> menangkap{" "}
+                <Text style={styles.monoInline}>addNotificationReceivedListener</Text>,{" "}
+                <Text style={styles.monoInline}>addNotificationResponseReceivedListener</Text>, dan{" "}
+                <Text style={styles.monoInline}>getLastNotificationResponseAsync</Text> lalu meneruskan
                 ke layar tujuan sambil mematuhi Role Guard sesi aktif.
               </Text>
 
