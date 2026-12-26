@@ -59,9 +59,14 @@ CREATE TABLE IF NOT EXISTS public.rentals (
   status_barang TEXT NOT NULL DEFAULT 'Booking Baru Terkonfirmasi',
   kurir TEXT NOT NULL DEFAULT 'JNE Express',
   nomor_resi TEXT NOT NULL DEFAULT 'Menunggu Pengiriman H-1',
+  bukti_pembayaran_uri TEXT,
+  bukti_pembayaran_nama TEXT,
   user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL DEFAULT auth.uid(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
+
+ALTER TABLE public.rentals ADD COLUMN IF NOT EXISTS bukti_pembayaran_uri TEXT;
+ALTER TABLE public.rentals ADD COLUMN IF NOT EXISTS bukti_pembayaran_nama TEXT;
 
 -- 3. TABEL REPURPOSING (Pengajuan Alih Fungsi Kostum & Nego 0-8%)
 CREATE TABLE IF NOT EXISTS public.repurposing (
@@ -85,9 +90,14 @@ CREATE TABLE IF NOT EXISTS public.repurposing (
   foto_verifikasi_uri TEXT,
   lokasi_pickup TEXT,
   dokumen_kyc TEXT,
+  nama_bank TEXT DEFAULT '',
+  no_rekening TEXT DEFAULT '',
   user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL DEFAULT auth.uid(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
+
+ALTER TABLE public.repurposing ADD COLUMN IF NOT EXISTS nama_bank TEXT DEFAULT '';
+ALTER TABLE public.repurposing ADD COLUMN IF NOT EXISTS no_rekening TEXT DEFAULT '';
 
 -- 4. TABEL ESCROW_TRANSACTIONS (Pengawasan Dana Rekening Bersama oleh Admin)
 CREATE TABLE IF NOT EXISTS public.escrow_transactions (

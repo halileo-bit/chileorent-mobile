@@ -1,7 +1,7 @@
 /* =========================================================
- * Dashboard Customer (Mirrors Web dashboard-rental.html #view-customer)
- * - Sub-tab 1: Sewa Kostum Saya (Booking, Deposit Escrow, Resi Kurir)
- * - Sub-tab 2: Alih Fungsi Kostum Saya (Nego 0-8% & Grade Kurasi Admin)
+ * Dashboard Customer (Selaras Web dashboard-rental.html)
+ * - Sewa Saya: Booking aktif, sisa DP, pelunasan, & resi
+ * - Alih Fungsi: Pengajuan, batas nego 0-8%, & status kurasi
  * ========================================================= */
 
 import React, { useCallback, useState } from "react";
@@ -17,12 +17,17 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useAuth } from "@/context";
+import { QrisPaymentModal } from "@/components";
+import { useAuth, useNotifications } from "@/context";
 import { formatRupiah } from "@/functions";
 import {
   copyTextWithFeedback,
   fetchRentals,
   fetchRepurposing,
+  NOTIFICATION_CHANNELS,
+  notifyPushTokensByRoleAsync,
+  pickPaymentProofImage,
+  settleRentalRemainingBill,
   triggerHaptic,
 } from "@/services";
 import type { RentalRecord, RepurposingRecord } from "@/types";
@@ -31,6 +36,7 @@ type SubTab = "rent" | "alih";
 
 export default function CustomerDashboardScreen() {
   const { user } = useAuth();
+  const { registration, triggerAutoNotification } = useNotifications();
   const params = useLocalSearchParams<{ tab?: string }>();
   const initialTab: SubTab = params.tab === "alih" ? "alih" : "rent";
 
@@ -39,26 +45,27 @@ export default function CustomerDashboardScreen() {
 
   const [rentals, setRentals] = useState<RentalRecord[]>([]);
   const [repurposing, setRepurposing] = useState<RepurposingRecord[]>([]);
-  const [dataSource, setDataSource] = useState<"supabase" | "fallback">(
-    "supabase"
-  );
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [settlingId, setSettlingId] = useState<number | null>(null);
+  const [payingRental, setPayingRental] = useState<RentalRecord | null>(null);
+  const [dpProof, setDpProof] = useState<{ uri: string; name: string } | null>(
+    null
+  );
 
   const loadDashboard = useCallback(async () => {
     try {
       const [rRes, aRes] = await Promise.all([
-        fetchRentals(),
-        fetchRepurposing(),
+        fetchRentals({ userId: user?.id }),
+        fetchRepurposing({ userId: user?.id }),
       ]);
       setRentals(rRes.data);
       setRepurposing(aRes.data);
-      setDataSource(rRes.source === "supabase" ? "supabase" : aRes.source);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [user?.id]);
 
   useFocusEffect(
     useCallback(() => {
@@ -76,6 +83,70 @@ export default function CustomerDashboardScreen() {
     const ok = await copyTextWithFeedback(text);
     if (ok) {
       Alert.alert("Resi Disalin", text);
+    }
+  };
+
+  const handlePickDpProof = async () => {
+    try {
+      const picked = await pickPaymentProofImage();
+      if (picked) {
+        setDpProof({ uri: picked.uri, name: picked.name });
+      }
+    } catch (err: any) {
+      await triggerHaptic("error");
+      Alert.alert(
+        "Gagal Memilih Gambar",
+        err?.message || "Pastikan izin akses file/galeri diizinkan."
+      );
+    }
+  };
+
+  const handleConfirmPayRemaining = async (item: RentalRecord) => {
+    setSettlingId(item.idRental);
+    try {
+      await settleRentalRemainingBill(item, user?.id, dpProof);
+      await triggerHaptic("success");
+
+      const notifTitle = `💳 Pelunasan DP ${item.kodeBooking} Berhasil`;
+      const notifBody = `Sisa tagihan ${formatRupiah(item.sisaTagihan)} untuk ${item.namaKostum} telah diterima Escrow.`;
+      await triggerAutoNotification({
+        eventKey: `cust-dp-${item.idRental}`,
+        title: notifTitle,
+        body: notifBody,
+        channelId: NOTIFICATION_CHANNELS.transaksi,
+        sourceLabel: "Pelunasan Pesanan",
+        data: {
+          route: "/dashboard",
+          tab: "rent",
+          kodeBooking: item.kodeBooking,
+        },
+      });
+
+      notifyPushTokensByRoleAsync({
+        targetRole: "admin",
+        title: `💳 Pelunasan DP · ${item.kodeBooking}`,
+        body: `${item.namaPenyewa} melunasi sisa ${formatRupiah(item.sisaTagihan)} (${item.namaKostum}).`,
+        channelId: NOTIFICATION_CHANNELS.transaksi,
+        data: {
+          route: "/admin",
+          tab: "escrow",
+          kodeBooking: item.kodeBooking,
+        },
+        excludeToken: registration?.expoPushToken,
+      }).catch(() => {});
+
+      setPayingRental(null);
+      setDpProof(null);
+      Alert.alert(
+        "Pelunasan Berhasil",
+        `Sisa tagihan ${formatRupiah(item.sisaTagihan)} untuk ${item.kodeBooking} masuk ke Escrow.`
+      );
+      await loadDashboard();
+    } catch (err: any) {
+      await triggerHaptic("error");
+      Alert.alert("Gagal Melunasi", err?.message || "Coba lagi nanti.");
+    } finally {
+      setSettlingId(null);
     }
   };
 
@@ -97,21 +168,15 @@ export default function CustomerDashboardScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
       >
-        {/* CUSTOMER HEADER */}
+        {/* HEADER PELANGGAN */}
         <View style={styles.headerCard}>
-          <View style={styles.roleBadge}>
-            <Text style={styles.roleBadgeText}>
-              🎭 MODE AKSES: CUSTOMER (PENGGUNA)
-            </Text>
-          </View>
-          <Text style={styles.title}>Halo, {callsign}!</Text>
+          <Text style={styles.title}>Halo, {callsign}</Text>
           <Text style={styles.subtitle}>
-            ✓ Terverifikasi KYC · Sumber Data:{" "}
-            {dataSource === "supabase" ? "Supabase Live" : "Fallback Lokal"}
+            ✓ Akun Terverifikasi · Pantau pesanan sewa &amp; alih fungsi kostum
           </Text>
         </View>
 
-        {/* SUB-TAB SWITCHER (SESUAI WEB dashboard-rental.html) */}
+        {/* TAB SWITCHER */}
         <View style={styles.tabRow}>
           <Pressable
             style={[
@@ -129,7 +194,7 @@ export default function CustomerDashboardScreen() {
                 activeTab === "rent" && styles.tabBtnTextActive,
               ]}
             >
-              📦 Sewa Kostum Saya ({rentals.length})
+              📦 Sewa Saya ({rentals.length})
             </Text>
           </Pressable>
 
@@ -149,7 +214,7 @@ export default function CustomerDashboardScreen() {
                 activeTab === "alih" && styles.tabBtnTextActive,
               ]}
             >
-              🔄 Alih Fungsi Saya ({repurposing.length})
+              🔄 Alih Fungsi ({repurposing.length})
             </Text>
           </Pressable>
         </View>
@@ -162,17 +227,16 @@ export default function CustomerDashboardScreen() {
           />
         ) : activeTab === "rent" ? (
           <>
-            {/* METRICS RENTALS */}
             <View style={styles.metricsRow}>
               <View style={styles.metricCard}>
                 <Text style={styles.metricVal}>{rentals.length}</Text>
-                <Text style={styles.metricLbl}>Booking Aktif</Text>
+                <Text style={styles.metricLbl}>Pesanan</Text>
               </View>
               <View style={styles.metricCard}>
                 <Text style={[styles.metricVal, { color: "#059669" }]}>
                   {formatRupiah(totalDepositEscrow)}
                 </Text>
-                <Text style={styles.metricLbl}>Deposit di Escrow</Text>
+                <Text style={styles.metricLbl}>Deposit Escrow</Text>
               </View>
             </View>
 
@@ -187,32 +251,55 @@ export default function CustomerDashboardScreen() {
 
                 <Text style={styles.itemTitle}>{r.namaKostum}</Text>
                 <Text style={styles.itemMeta}>
-                  Jadwal: {r.tanggalMulai} s/d {r.tanggalSelesai} ({r.durasiHari} hari)
+                  {r.tanggalMulai} s/d {r.tanggalSelesai} ({r.durasiHari} hari)
                 </Text>
                 <Text style={styles.itemMeta}>
-                  Skema: {r.skemaBayar} · Dibayar: {formatRupiah(r.totalDibayar)}
+                  {r.skemaBayar} · Dibayar: {formatRupiah(r.totalDibayar)}
                 </Text>
                 {r.sisaTagihan > 0 ? (
-                  <Text style={[styles.itemMeta, { color: "#b45309", fontWeight: "700" }]}>
-                    Sisa Pelunasan H-2: {formatRupiah(r.sisaTagihan)}
+                  <Text
+                    style={[
+                      styles.itemMeta,
+                      { color: "#b45309", fontWeight: "700" },
+                    ]}
+                  >
+                    Sisa Tagihan: {formatRupiah(r.sisaTagihan)}
                   </Text>
                 ) : null}
-                <Text style={styles.itemMeta}>
-                  Jaminan: {r.uangJaminan > 0 ? formatRupiah(r.uangJaminan) : "Rp 0 (Bebas Deposit)"} ·{" "}
-                  {r.statusDeposit}
-                </Text>
                 <Text style={styles.resiText}>
                   🚚 {r.kurir}: {r.nomorResi}
                 </Text>
-
-                <Pressable
-                  style={styles.copyBtn}
-                  onPress={() => handleCopyResi(r)}
-                >
-                  <Text style={styles.copyBtnText}>
-                    📋 Salin Info Booking &amp; Resi
+                {r.buktiPembayaranUri ? (
+                  <Text style={[styles.itemMeta, { color: "#047857", fontWeight: "700", marginTop: 3 }]}>
+                    📎 Bukti Bayar: {r.buktiPembayaranNama || "Terlampir"}
                   </Text>
-                </Pressable>
+                ) : null}
+
+                <View style={styles.cardActionRow}>
+                  <Pressable
+                    style={styles.copyBtn}
+                    onPress={() => handleCopyResi(r)}
+                  >
+                    <Text style={styles.copyBtnText}>📋 Salin Resi</Text>
+                  </Pressable>
+
+                  {r.sisaTagihan > 0 && (
+                    <Pressable
+                      style={styles.payBtn}
+                      onPress={() => {
+                        triggerHaptic("light");
+                        setPayingRental(r);
+                      }}
+                      disabled={settlingId === r.idRental}
+                    >
+                      <Text style={styles.payBtnText}>
+                        {settlingId === r.idRental
+                          ? "Memproses..."
+                          : "💳 Lunasi Sisa"}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
               </View>
             ))}
 
@@ -220,18 +307,15 @@ export default function CustomerDashboardScreen() {
               style={styles.ctaBtn}
               onPress={() => router.push("/catalog" as any)}
             >
-              <Text style={styles.ctaBtnText}>
-                + Cari &amp; Sewa Kostum Lainnya
-              </Text>
+              <Text style={styles.ctaBtnText}>+ Cari Kostum Lainnya</Text>
             </Pressable>
           </>
         ) : (
           <>
-            {/* ALIH FUNGSI LIST */}
             <View style={styles.metricsRow}>
               <View style={styles.metricCard}>
                 <Text style={styles.metricVal}>{repurposing.length}</Text>
-                <Text style={styles.metricLbl}>Total Pengajuan</Text>
+                <Text style={styles.metricLbl}>Pengajuan</Text>
               </View>
               <View style={styles.metricCard}>
                 <Text style={[styles.metricVal, { color: "#d97706" }]}>
@@ -279,14 +363,19 @@ export default function CustomerDashboardScreen() {
                 <Text style={styles.itemTitle}>
                   {a.karakter} ({a.seri}) · Size {a.ukuran}
                 </Text>
-                <Text style={styles.itemMeta}>Skema: {a.labelSkema}</Text>
+                <Text style={styles.itemMeta}>{a.labelSkema}</Text>
                 <Text style={styles.itemMeta}>
-                  Harga Awal: {formatRupiah(a.hargaAwal)} · Nego Maks:{" "}
-                  {a.toleransiNego}% (Min {formatRupiah(a.hargaTerendah)})
+                  {formatRupiah(a.hargaAwal)} · Nego {a.toleransiNego}% (Min{" "}
+                  {formatRupiah(a.hargaTerendah)})
                 </Text>
                 <Text style={styles.gradeResult}>
-                  Grade Kurasi Admin: {a.gradeAdmin}
+                  Kurasi: {a.gradeAdmin}
                 </Text>
+                {(a.namaBank || a.noRekening) ? (
+                  <Text style={styles.itemMeta}>
+                    🏦 Pencairan: {a.namaBank || "-"} · {a.noRekening || "-"}
+                  </Text>
+                ) : null}
               </View>
             ))}
 
@@ -294,13 +383,42 @@ export default function CustomerDashboardScreen() {
               style={styles.ctaBtn}
               onPress={() => router.push("/alih-fungsi" as any)}
             >
-              <Text style={styles.ctaBtnText}>
-                + Ajukan Alih Fungsi Kostum Baru (Nego 0-8%)
-              </Text>
+              <Text style={styles.ctaBtnText}>+ Ajukan Alih Fungsi</Text>
             </Pressable>
           </>
         )}
       </ScrollView>
+
+      <QrisPaymentModal
+        visible={Boolean(payingRental)}
+        amount={payingRental?.sisaTagihan ?? 0}
+        title={
+          payingRental
+            ? `Pelunasan DP · ${payingRental.kodeBooking}`
+            : "Pelunasan QRIS"
+        }
+        subtitle={
+          payingRental
+            ? `Scan QRIS CHILEO MERCH untuk melunasi ${payingRental.namaKostum}.`
+            : undefined
+        }
+        confirmLabel="Konfirmasi Sudah Bayar"
+        submitting={settlingId !== null}
+        proofImage={dpProof}
+        onPickProof={handlePickDpProof}
+        onClearProof={() => setDpProof(null)}
+        onConfirm={() => {
+          if (payingRental) {
+            handleConfirmPayRemaining(payingRental);
+          }
+        }}
+        onClose={() => {
+          if (settlingId === null) {
+            setPayingRental(null);
+            setDpProof(null);
+          }
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -312,37 +430,25 @@ const styles = StyleSheet.create({
   },
   container: {
     padding: 16,
-    paddingBottom: 40,
+    paddingBottom: 38,
   },
   headerCard: {
     backgroundColor: "#ffffff",
-    borderRadius: 16,
+    borderRadius: 14,
     padding: 16,
     borderWidth: 1,
     borderColor: "#e2e8f0",
     marginBottom: 12,
   },
-  roleBadge: {
-    alignSelf: "flex-start",
-    backgroundColor: "#e0e7ff",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    marginBottom: 6,
-  },
-  roleBadgeText: {
-    color: "#4338ca",
-    fontSize: 10,
-    fontWeight: "800",
-  },
   title: {
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: "800",
     color: "#0f172a",
   },
   subtitle: {
     fontSize: 12,
-    color: "#475569",
+    color: "#059669",
+    fontWeight: "600",
     marginTop: 3,
   },
   tabRow: {
@@ -356,7 +462,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#cbd5e1",
     borderRadius: 10,
-    paddingVertical: 11,
+    paddingVertical: 10,
     paddingHorizontal: 8,
     alignItems: "center",
   },
@@ -368,7 +474,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
     color: "#334155",
-    textAlign: "center",
   },
   tabBtnTextActive: {
     color: "#ffffff",
@@ -424,7 +529,7 @@ const styles = StyleSheet.create({
   },
   statusChipText: {
     fontSize: 10,
-    fontWeight: "800",
+    fontWeight: "700",
     color: "#1d4ed8",
   },
   itemTitle: {
@@ -436,7 +541,7 @@ const styles = StyleSheet.create({
   itemMeta: {
     fontSize: 12,
     color: "#475569",
-    marginBottom: 3,
+    marginBottom: 2,
   },
   resiText: {
     fontSize: 12,
@@ -450,8 +555,13 @@ const styles = StyleSheet.create({
     color: "#047857",
     marginTop: 4,
   },
-  copyBtn: {
+  cardActionRow: {
+    flexDirection: "row",
+    gap: 8,
     marginTop: 10,
+  },
+  copyBtn: {
+    flex: 1,
     backgroundColor: "#f1f5f9",
     borderWidth: 1,
     borderColor: "#cbd5e1",
@@ -464,10 +574,22 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#334155",
   },
+  payBtn: {
+    flex: 1,
+    backgroundColor: "#4f46e5",
+    borderRadius: 8,
+    paddingVertical: 8,
+    alignItems: "center",
+  },
+  payBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#ffffff",
+  },
   ctaBtn: {
     backgroundColor: "#4f46e5",
     borderRadius: 12,
-    paddingVertical: 13,
+    paddingVertical: 12,
     alignItems: "center",
     marginTop: 4,
   },

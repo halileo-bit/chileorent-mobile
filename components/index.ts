@@ -5,3 +5,6 @@ export { default as UlasanCard } from "./UlasanCard";
 export { default as LoadingIndicator } from "./LoadingIndicator";
 export { default as ErrorState } from "./ErrorState";
 export { default as InAppNotificationBanner } from "./InAppNotificationBanner";
+export { default as CustomerNotificationInbox } from "./CustomerNotificationInbox";
+export { default as AdminNotificationInbox } from "./AdminNotificationInbox";
+export { QrisPaymentBox, QrisPaymentModal } from "./QrisPaymentSection";

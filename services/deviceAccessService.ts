@@ -212,3 +212,28 @@ export async function pickCuratedDocument(): Promise<PickedDocumentInfo | null> 
     uri: asset.uri,
   };
 }
+
+/**
+ * 7. EXPO-DOCUMENT-PICKER (Gambar Bukti Bayar): Memilih gambar bukti transfer/QRIS
+ */
+export async function pickPaymentProofImage(): Promise<PickedDocumentInfo | null> {
+  const result = await DocumentPicker.getDocumentAsync({
+    type: "image/*",
+    copyToCacheDirectory: true,
+    multiple: false,
+  });
+
+  if (result.canceled || !result.assets || result.assets.length === 0) {
+    return null;
+  }
+
+  const asset = result.assets[0];
+  await triggerHaptic("success");
+
+  return {
+    name: asset.name,
+    size: asset.size ?? null,
+    mimeType: asset.mimeType ?? "image/jpeg",
+    uri: asset.uri,
+  };
+}

@@ -21,11 +21,12 @@ import {
   ErrorState,
   KelengkapanCard,
   LoadingIndicator,
+  QrisPaymentBox,
   SewaCard,
   UlasanCard,
 } from "@/components";
 
-import { useAuth } from "@/context";
+import { useAuth, useNotifications } from "@/context";
 import {
   copyTextWithFeedback,
   createRentalBooking,
@@ -33,6 +34,8 @@ import {
   fetchUlasanKostum,
   generateBookingCode,
   NOTIFICATION_CHANNELS,
+  notifyPushTokensByRoleAsync,
+  pickPaymentProofImage,
   scheduleNotificationInSeconds,
   triggerHaptic,
 } from "@/services";
@@ -57,6 +60,7 @@ type PaymentScheme = "full" | "dp_30" | "dp_50";
 
 export default function KostumDetail() {
   const { user, isAdmin } = useAuth();
+  const { registration, triggerAutoNotification } = useNotifications();
   const { idKostum } = useLocalSearchParams<{
     idKostum: string;
   }>();
@@ -64,9 +68,6 @@ export default function KostumDetail() {
   const numericId = Number(idKostum);
 
   const [kostum, setKostum] = useState<Kostum | null>(null);
-  const [kostumSource, setKostumSource] = useState<"supabase" | "fallback">(
-    "supabase"
-  );
   const [loadingKostum, setLoadingKostum] = useState<boolean>(true);
 
   const [filter, setFilter] = useState<Filter>("semua");
@@ -81,8 +82,12 @@ export default function KostumDetail() {
   const [addLaundry, setAddLaundry] = useState<boolean>(false);
   const [addProtection, setAddProtection] = useState<boolean>(true);
   const [bookingSubmitting, setBookingSubmitting] = useState<boolean>(false);
+  const [paymentProof, setPaymentProof] = useState<{
+    uri: string;
+    name: string;
+  } | null>(null);
 
-  // State untuk ulasan dari External API (Modul 3)
+  // State untuk ulasan dari External API
   const [ulasans, setUlasans] = useState<UlasanExternal[]>([]);
   const [isLoadingUlasan, setIsLoadingUlasan] = useState<boolean>(true);
   const [errorUlasan, setErrorUlasan] = useState<string | null>(null);
@@ -94,7 +99,6 @@ export default function KostumDetail() {
       fetchKostumById(numericId).then((res) => {
         if (active) {
           setKostum(res.data);
-          setKostumSource(res.source);
           setLoadingKostum(false);
         }
       });
@@ -245,7 +249,22 @@ export default function KostumDetail() {
     schemeLabel = "Lunas 100%";
   }
 
-  const handleConfirmBooking = async () => {
+  const handlePickProof = async () => {
+    try {
+      const img = await pickPaymentProofImage();
+      if (img) {
+        setPaymentProof({ uri: img.uri, name: img.name });
+      }
+    } catch (err: any) {
+      await triggerHaptic("error");
+      Alert.alert(
+        "Gagal Memilih Gambar",
+        err?.message || "Pastikan izin akses galeri/file diizinkan."
+      );
+    }
+  };
+
+  const submitBookingNow = async () => {
     setBookingSubmitting(true);
     try {
       const start = new Date();
@@ -262,7 +281,7 @@ export default function KostumDetail() {
         user?.email?.split("@")[0] ||
         "Alisa Putri";
 
-      await createRentalBooking(
+      const createdRental = await createRentalBooking(
         {
           kodeBooking,
           idKostum: kostum.idKostum,
@@ -283,12 +302,32 @@ export default function KostumDetail() {
           statusBarang: "Booking Baru Terkonfirmasi",
           kurir: "JNE Express",
           nomorResi: "Menunggu Pengiriman H-1",
+          buktiPembayaranUri: paymentProof?.uri ?? null,
+          buktiPembayaranNama: paymentProof?.name ?? null,
         },
         pemilikLabel,
         user?.id
       );
 
+      setPaymentProof(null);
       await triggerHaptic("success");
+      await triggerAutoNotification({
+        eventKey: `cust-booking-${createdRental.idRental}`,
+        title: `🛡️ Booking ${kodeBooking} Terkonfirmasi`,
+        body: `${kostum.namaKostum} (${schemeLabel}) diamankan di Escrow.`,
+        channelId: NOTIFICATION_CHANNELS.transaksi,
+        sourceLabel: "Booking Sewa",
+        showSystemNotification: false,
+        showBanner: false,
+        markAsRead: false,
+        data: {
+          route: "/dashboard",
+          tab: "rent",
+          idKostum: kostum.idKostum,
+          kodeBooking,
+        },
+      });
+
       scheduleNotificationInSeconds({
         title: `⏰ Pengingat Jadwal Sewa ${kodeBooking}`,
         body: `${kostum.namaKostum} aktif di Escrow (${schemeLabel}). Ketuk untuk cek resi di Dashboard.`,
@@ -300,6 +339,20 @@ export default function KostumDetail() {
           idKostum: kostum.idKostum,
           kodeBooking,
         },
+      }).catch(() => {});
+
+      notifyPushTokensByRoleAsync({
+        targetRole: "admin",
+        title: `🛒 Pesanan Masuk · ${kodeBooking}`,
+        body: `${renterName} menyewa ${kostum.namaKostum} (${schemeLabel}).`,
+        channelId: NOTIFICATION_CHANNELS.transaksi,
+        data: {
+          route: "/admin",
+          tab: "escrow",
+          kodeBooking,
+          idKostum: kostum.idKostum,
+        },
+        excludeToken: registration?.expoPushToken,
       }).catch(() => {});
 
       Alert.alert(
@@ -324,101 +377,91 @@ export default function KostumDetail() {
     }
   };
 
+  const handleConfirmBooking = () => {
+    if (!paymentProof) {
+      triggerHaptic("warning");
+      Alert.alert(
+        "Bukti Pembayaran Belum Dipilih",
+        "Pilih gambar bukti pembayaran QRIS terlebih dahulu, atau lanjutkan konfirmasi sementara.",
+        [
+          { text: "Pilih Gambar", onPress: handlePickProof },
+          { text: "Lanjut Booking", onPress: submitBookingNow },
+        ]
+      );
+      return;
+    }
+    submitBookingNow();
+  };
+
+  const gradeLetter =
+    kostum.grade ||
+    (kostum.idGrade === 2 ? "B" : kostum.idGrade === 3 ? "C" : "A");
+
   return (
     <ScrollView contentContainerStyle={kostumStyles.container}>
       {kostum.gambarUrl ? (
-        <Image
-          source={{ uri: kostum.gambarUrl }}
-          style={detailStyles.heroImage}
-          resizeMode="cover"
-        />
+        <View style={detailStyles.heroWrap}>
+          <Image
+            source={{ uri: kostum.gambarUrl }}
+            style={detailStyles.heroImage}
+            resizeMode="cover"
+          />
+          <View
+            style={[
+              detailStyles.heroBadge,
+              {
+                backgroundColor:
+                  gradeLetter === "A"
+                    ? "#059669"
+                    : gradeLetter === "B"
+                      ? "#2563eb"
+                      : "#d97706",
+              },
+            ]}
+          >
+            <Text style={detailStyles.heroBadgeText}>Grade {gradeLetter}</Text>
+          </View>
+        </View>
       ) : null}
 
-      <View
-        style={{
-          flexDirection: "row",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 6,
-        }}
-      >
-        <Text style={kostumStyles.title}>Kostum #{kostum.idKostum}</Text>
-        <View
-          style={{
-            backgroundColor:
-              kostumSource === "supabase" ? "#dcfce7" : "#fef3c7",
-            paddingHorizontal: 8,
-            paddingVertical: 4,
-            borderRadius: 6,
-          }}
-        >
-          <Text
-            style={{
-              fontSize: 11,
-              fontWeight: "700",
-              color: kostumSource === "supabase" ? "#166534" : "#b45309",
-            }}
+      {/* KARTU INFO UTAMA KOSTUM */}
+      <View style={detailStyles.infoCard}>
+        <Text style={detailStyles.eyebrow}>
+          {seriLabel} · {kategoriLabel} · Size {sizeLabel}
+        </Text>
+        <Text style={detailStyles.title}>{kostum.namaKostum}</Text>
+        <Text style={detailStyles.meta}>
+          {getGrade(kostum.idGrade)} · {pemilikLabel}
+        </Text>
+        {kostum.lokasiPickup ? (
+          <Text style={detailStyles.meta}>📍 COD: {kostum.lokasiPickup}</Text>
+        ) : null}
+
+        {kostum.deskripsi ? (
+          <Text style={detailStyles.desc}>{kostum.deskripsi}</Text>
+        ) : null}
+
+        <View style={detailStyles.priceRow}>
+          <View>
+            <Text style={detailStyles.price}>
+              {formatRupiah(kostum.hargaSewa)}
+              <Text style={detailStyles.priceUnit}> / 3 Hari</Text>
+            </Text>
+          </View>
+          <Pressable
+            onPress={handleCopyKostumDetail}
+            style={detailStyles.copyButton}
           >
-            {kostumSource === "supabase" ? "Supabase Live" : "Fallback Lokal"}
-          </Text>
+            <Text style={detailStyles.copyButtonText}>📋 Salin</Text>
+          </Pressable>
         </View>
       </View>
 
-      <Text style={{ marginBottom: 6, fontSize: 18, fontWeight: "bold" }}>
-        {kostum.namaKostum} (Size {sizeLabel})
-      </Text>
-
-      <Text style={kostumStyles.text}>
-        Seri: {seriLabel} ({kategoriLabel})
-      </Text>
-      <Text style={kostumStyles.text}>
-        Kondisi: {getGrade(kostum.idGrade)}
-      </Text>
-      <Text style={kostumStyles.text}>Pemilik: {pemilikLabel}</Text>
-
-      {kostum.lokasiPickup ? (
-        <Text style={kostumStyles.text}>
-          📍 Titik Pickup/COD: {kostum.lokasiPickup}
-        </Text>
-      ) : null}
-
-      {kostum.deskripsi ? (
-        <View style={[kostumStyles.card, { marginTop: 8, marginBottom: 12 }]}>
-          <Text style={{ fontWeight: "700", marginBottom: 4 }}>
-            Deskripsi Kostum
-          </Text>
-          <Text style={{ color: "#334155", lineHeight: 20 }}>
-            {kostum.deskripsi}
-          </Text>
-        </View>
-      ) : null}
-
-      <Text
-        style={{
-          marginBottom: 12,
-          fontSize: 16,
-          fontWeight: "bold",
-          color: "#4338ca",
-        }}
-      >
-        Harga Pokok: {formatRupiah(kostum.hargaSewa)} / 3 Hari
-      </Text>
-
-      {/* EXPO-CLIPBOARD & EXPO-HAPTICS */}
-      <Pressable
-        onPress={handleCopyKostumDetail}
-        style={detailStyles.copyButton}
-      >
-        <Text style={detailStyles.copyButtonText}>
-          📋 Salin Info Sewa Kostum (Clipboard + Haptics)
-        </Text>
-      </Pressable>
-
-      {/* FORMULIR BOOKING SEWA & ESCROW (KHUSUS PENGGUNA / CUSTOMER) */}
+      {/* FORMULIR BOOKING SEWA & ESCROW (KHUSUS CUSTOMER) */}
       {!isAdmin && (
         <View style={detailStyles.bookingCard}>
           <Text style={detailStyles.bookingTitle}>
-            🛡️ Formulir Booking Sewa &amp; Escrow
+            Formulir Sewa &amp; Escrow
           </Text>
 
           <Text style={detailStyles.fieldLabel}>DURASI SEWA</Text>
@@ -447,7 +490,7 @@ export default function KostumDetail() {
             ))}
           </View>
 
-          <Text style={detailStyles.fieldLabel}>STATUS UANG JAMINAN (DEPOSIT)</Text>
+          <Text style={detailStyles.fieldLabel}>DEPOSIT JAMINAN</Text>
           <View style={detailStyles.chipRow}>
             <Pressable
               style={[
@@ -462,7 +505,7 @@ export default function KostumDetail() {
                   isFirstTimeRenter && detailStyles.chipTextActive,
                 ]}
               >
-                Pertama Kali (+Rp 100rb)
+                Sewa Pertama (+100rb)
               </Text>
             </Pressable>
             <Pressable
@@ -478,7 +521,7 @@ export default function KostumDetail() {
                   !isFirstTimeRenter && detailStyles.chipTextActive,
                 ]}
               >
-                Langganan / KYC (Rp 0)
+                Terverifikasi (Rp 0)
               </Text>
             </Pressable>
           </View>
@@ -512,7 +555,7 @@ export default function KostumDetail() {
             ))}
           </View>
 
-          <Text style={detailStyles.fieldLabel}>LAYANAN TAMBAHAN</Text>
+          <Text style={detailStyles.fieldLabel}>TAMBAHAN OPSIONAL</Text>
           <View style={detailStyles.chipRow}>
             <Pressable
               style={[
@@ -550,11 +593,11 @@ export default function KostumDetail() {
               Sewa ({durationDays} Hari): {formatRupiah(rentPrice)}
             </Text>
             <Text style={detailStyles.summaryLine}>
-              Proteksi + Laundry + Layanan Escrow:{" "}
+              Tambahan + Layanan Escrow:{" "}
               {formatRupiah(protectionFee + laundryFee + serviceFee)}
             </Text>
             <Text style={detailStyles.summaryLine}>
-              Uang Jaminan Deposit: {formatRupiah(depositAmount)}
+              Deposit: {formatRupiah(depositAmount)}
             </Text>
             {remainingBill > 0 ? (
               <Text style={detailStyles.summaryLine}>
@@ -562,9 +605,16 @@ export default function KostumDetail() {
               </Text>
             ) : null}
             <Text style={detailStyles.summaryTotal}>
-              Total ke Escrow: {formatRupiah(currentPayment)}
+              Bayar ke Escrow: {formatRupiah(currentPayment)}
             </Text>
           </View>
+
+          <QrisPaymentBox
+            amount={currentPayment}
+            proofImage={paymentProof}
+            onPickProof={handlePickProof}
+            onClearProof={() => setPaymentProof(null)}
+          />
 
           <Pressable
             style={[
@@ -577,20 +627,17 @@ export default function KostumDetail() {
             {bookingSubmitting ? (
               <ActivityIndicator color="#ffffff" size="small" />
             ) : (
-              <Text style={detailStyles.bookBtnText}>
-                Booking &amp; Simpan ke Dashboard Saya →
-              </Text>
+              <Text style={detailStyles.bookBtnText}>Konfirmasi Booking</Text>
             )}
           </Pressable>
         </View>
       )}
 
-      {/* KELENGKAPAN KOSTUM (MODUL 2) */}
-      <Text style={kostumStyles.sectionTitle}>Kelengkapan Kostum</Text>
-
+      {/* KELENGKAPAN KOSTUM */}
+      <Text style={detailStyles.sectionTitle}>Kelengkapan Kostum</Text>
       {kelengkapans.length === 0 ? (
         <Text
-          style={[kostumStyles.text, { color: "#64748b", marginBottom: 12 }]}
+          style={{ fontSize: 13, color: "#64748b", marginBottom: 14 }}
         >
           Kelengkapan: {kostum.kelengkapan?.join(", ") || "Lihat deskripsi"}
         </Text>
@@ -603,48 +650,53 @@ export default function KostumDetail() {
         ))
       )}
 
-      {/* RIWAYAT & STATUS SEWA (MODUL 2) */}
-      <Text style={kostumStyles.sectionTitle}>Riwayat &amp; Status Sewa</Text>
-      <Text style={{ fontWeight: "bold", marginBottom: 10 }}>
-        Filter Status Sewa
+      {/* RIWAYAT SEWA (CHIP FILTER HORIZONTAL RAPI) */}
+      <Text style={[detailStyles.sectionTitle, { marginTop: 8 }]}>
+        Riwayat Sewa
       </Text>
-
-      <Pressable
-        onPress={() => handleSelectFilter("semua")}
-        style={kostumStyles.filterButton}
-      >
-        <Text>Semua</Text>
-      </Pressable>
-      <Pressable
-        onPress={() => handleSelectFilter("selesai")}
-        style={kostumStyles.filterButton}
-      >
-        <Text>Selesai (Escrow Cair)</Text>
-      </Pressable>
-      <Pressable
-        onPress={() => handleSelectFilter("aktif")}
-        style={kostumStyles.filterButton}
-      >
-        <Text>Aktif Disewa (Escrow Tertahan)</Text>
-      </Pressable>
+      <View style={detailStyles.filterTabRow}>
+        {(
+          [
+            { id: "semua", lbl: "Semua" },
+            { id: "selesai", lbl: "Selesai" },
+            { id: "aktif", lbl: "Aktif" },
+          ] as { id: Filter; lbl: string }[]
+        ).map((tab) => (
+          <Pressable
+            key={tab.id}
+            onPress={() => handleSelectFilter(tab.id)}
+            style={[
+              detailStyles.filterPill,
+              filter === tab.id && detailStyles.filterPillActive,
+            ]}
+          >
+            <Text
+              style={[
+                detailStyles.filterPillText,
+                filter === tab.id && detailStyles.filterPillTextActive,
+              ]}
+            >
+              {tab.lbl}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
 
       {filteredSewas.length === 0 ? (
-        <Text
-          style={[kostumStyles.text, { color: "#64748b", marginBottom: 14 }]}
-        >
+        <Text style={{ fontSize: 13, color: "#64748b", marginBottom: 16 }}>
           Belum ada riwayat sewa untuk filter ini.
         </Text>
       ) : (
         filteredSewas.map((sewa) => <SewaCard key={sewa.idSewa} sewa={sewa} />)
       )}
 
-      {/* ULASAN EXTERNAL API (MODUL 3) */}
-      <Text style={kostumStyles.sectionTitle}>
-        Ulasan Penyewa (External API)
+      {/* ULASAN PENYEWA */}
+      <Text style={[detailStyles.sectionTitle, { marginTop: 8 }]}>
+        Ulasan Penyewa
       </Text>
 
       {isLoadingUlasan && (
-        <LoadingIndicator pesan="Mengambil ulasan penyewa dari External API..." />
+        <LoadingIndicator pesan="Memuat ulasan penyewa..." />
       )}
 
       {errorUlasan && (
@@ -654,7 +706,7 @@ export default function KostumDetail() {
       {!isLoadingUlasan && !errorUlasan && (
         <>
           {ulasans.length === 0 ? (
-            <Text style={kostumStyles.text}>
+            <Text style={{ fontSize: 13, color: "#64748b" }}>
               Belum ada ulasan untuk kostum ini.
             </Text>
           ) : (
@@ -667,46 +719,113 @@ export default function KostumDetail() {
 }
 
 const detailStyles = StyleSheet.create({
+  heroWrap: {
+    position: "relative",
+    marginBottom: 12,
+    borderRadius: 14,
+    overflow: "hidden",
+    backgroundColor: "#e2e8f0",
+  },
   heroImage: {
     width: "100%",
     height: 210,
-    borderRadius: 14,
-    marginBottom: 14,
-    backgroundColor: "#e2e8f0",
   },
-  copyButton: {
-    backgroundColor: "#eef2ff",
+  heroBadge: {
+    position: "absolute",
+    top: 10,
+    left: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  heroBadgeText: {
+    color: "#ffffff",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  infoCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 14,
+    padding: 16,
     borderWidth: 1,
-    borderColor: "#c7d2fe",
-    borderRadius: 10,
-    paddingVertical: 11,
-    alignItems: "center",
+    borderColor: "#e2e8f0",
     marginBottom: 16,
   },
-  copyButtonText: {
-    color: "#4338ca",
+  eyebrow: {
+    fontSize: 11,
     fontWeight: "700",
+    color: "#4f46e5",
+    textTransform: "uppercase",
+    marginBottom: 4,
+  },
+  title: {
+    fontSize: 19,
+    fontWeight: "800",
+    color: "#0f172a",
+    marginBottom: 4,
+  },
+  meta: {
+    fontSize: 12,
+    color: "#475569",
+    marginBottom: 2,
+  },
+  desc: {
     fontSize: 13,
+    color: "#334155",
+    lineHeight: 19,
+    marginTop: 8,
+  },
+  priceRow: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: "#f1f5f9",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  price: {
+    fontSize: 18,
+    fontWeight: "800",
+    color: "#4f46e5",
+  },
+  priceUnit: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: "#64748b",
+  },
+  copyButton: {
+    backgroundColor: "#f1f5f9",
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  copyButtonText: {
+    color: "#334155",
+    fontWeight: "700",
+    fontSize: 12,
   },
   bookingCard: {
     backgroundColor: "#ffffff",
-    borderRadius: 16,
+    borderRadius: 14,
     padding: 16,
-    borderWidth: 1.5,
-    borderColor: "#4f46e5",
-    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: "#c7d2fe",
+    marginBottom: 18,
   },
   bookingTitle: {
     fontSize: 16,
     fontWeight: "800",
-    color: "#1e1b4b",
-    marginBottom: 10,
+    color: "#0f172a",
+    marginBottom: 8,
   },
   fieldLabel: {
     fontSize: 11,
-    fontWeight: "800",
+    fontWeight: "700",
     color: "#475569",
-    marginTop: 8,
+    marginTop: 10,
     marginBottom: 6,
   },
   chipRow: {
@@ -719,7 +838,7 @@ const detailStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#cbd5e1",
     borderRadius: 8,
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 7,
   },
   chipActive: {
@@ -738,7 +857,7 @@ const detailStyles = StyleSheet.create({
     backgroundColor: "#eef2ff",
     borderRadius: 10,
     padding: 12,
-    marginTop: 12,
+    marginTop: 14,
     marginBottom: 12,
   },
   summaryLine: {
@@ -758,12 +877,44 @@ const detailStyles = StyleSheet.create({
   bookBtn: {
     backgroundColor: "#4f46e5",
     borderRadius: 10,
-    paddingVertical: 13,
+    paddingVertical: 12,
     alignItems: "center",
   },
   bookBtnText: {
     color: "#ffffff",
     fontSize: 13,
+    fontWeight: "700",
+  },
+  sectionTitle: {
+    fontSize: 17,
     fontWeight: "800",
+    color: "#0f172a",
+    marginBottom: 10,
+  },
+  filterTabRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 12,
+  },
+  filterPill: {
+    flex: 1,
+    backgroundColor: "#ffffff",
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    borderRadius: 8,
+    paddingVertical: 8,
+    alignItems: "center",
+  },
+  filterPillActive: {
+    backgroundColor: "#4f46e5",
+    borderColor: "#4f46e5",
+  },
+  filterPillText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#475569",
+  },
+  filterPillTextActive: {
+    color: "#ffffff",
   },
 });

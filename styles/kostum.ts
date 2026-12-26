@@ -3,9 +3,9 @@ import { StyleSheet } from "react-native";
 export const kostumStyles = StyleSheet.create({
     container: {
         flexGrow: 1,
-        padding: 20,
-        paddingTop: 60,
-        backgroundColor: "#f5f5f5",
+        padding: 16,
+        paddingBottom: 36,
+        backgroundColor: "#f8fafc",
     },
 
     title: {

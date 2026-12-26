@@ -90,11 +90,15 @@ export const authStyles = StyleSheet.create({
   },
   roleChip: {
     flex: 1,
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 6,
     paddingVertical: 10,
+    paddingHorizontal: 10,
     borderRadius: 8,
     borderWidth: 1.5,
     borderColor: "#cbd5e1",
-    alignItems: "center",
     backgroundColor: "#f8fafc",
   },
   roleChipActive: {
@@ -103,12 +107,11 @@ export const authStyles = StyleSheet.create({
   },
   roleChipText: {
     fontSize: 13,
-    fontWeight: "600",
+    fontWeight: "700",
     color: "#64748b",
   },
   roleChipTextActive: {
     color: "#4338ca",
-    fontWeight: "700",
   },
   primaryBtn: {
     backgroundColor: "#4f46e5",

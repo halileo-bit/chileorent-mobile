@@ -1,18 +1,15 @@
 /* =========================================================
  * Portal Otentikasi Chileorent (Sign In & Sign Up)
- * Mengikuti E:\Programing Coding\Chileorent\login.html & register.html
- * Mendukung 2 Peran Session:
- * - "customer": Pengguna (Cosplayer / Pemilik Rental Lama)
- * - "admin": Administrator & Kurator Verifikasi Chileorent
- * Menggunakan Supabase Auth + Expo SecureStore
+ * Selaras E:\Programing Coding\Chileorent\login.html & register.html
  * ========================================================= */
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   Text,
   TextInput,
@@ -21,8 +18,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import { supabase, testCloudBridge } from "@/lib/supabase";
-import type { CloudBridgeResult } from "@/lib/supabase";
+import { supabase } from "@/lib/supabase";
 import { triggerHaptic } from "@/services";
 import { authStyles } from "@/styles";
 
@@ -37,13 +33,6 @@ export default function LoginScreen() {
   const [city, setCity] = useState("Kota Bandung");
   const [isRegistering, setIsRegistering] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [cloudStatus, setCloudStatus] = useState<CloudBridgeResult | null>(
-    null
-  );
-
-  useEffect(() => {
-    testCloudBridge().then(setCloudStatus);
-  }, []);
 
   const handleSelectRole = async (role: AuthRole) => {
     await triggerHaptic("light");
@@ -59,7 +48,7 @@ export default function LoginScreen() {
       await triggerHaptic("warning");
       Alert.alert(
         "Form Belum Lengkap",
-        "Silakan masukkan email dan kata sandi untuk melanjutkan."
+        "Silakan masukkan email dan kata sandi."
       );
       return;
     }
@@ -68,7 +57,7 @@ export default function LoginScreen() {
       await triggerHaptic("warning");
       Alert.alert(
         "Kata Sandi Terlalu Pendek",
-        "Kata sandi minimal harus 6 karakter."
+        "Kata sandi minimal 6 karakter."
       );
       return;
     }
@@ -76,8 +65,8 @@ export default function LoginScreen() {
     if (isRegistering && !cleanCallsign) {
       await triggerHaptic("warning");
       Alert.alert(
-        "Nama / Bisnis Diperlukan",
-        "Silakan masukkan nama lengkap atau nama rental Anda."
+        "Nama Diperlukan",
+        "Masukkan nama lengkap atau nama rental Anda."
       );
       return;
     }
@@ -109,10 +98,10 @@ export default function LoginScreen() {
           await triggerHaptic("success");
           Alert.alert(
             "Pendaftaran Berhasil!",
-            `Akun ${selectedRole === "admin" ? "Admin" : "Customer"} Anda telah terdaftar di Supabase. Silakan Masuk.`,
+            `Akun ${selectedRole === "admin" ? "Admin" : "Customer"} terdaftar. Silakan masuk.`,
             [
               {
-                text: "Masuk Sekarang",
+                text: "Masuk",
                 onPress: () => {
                   setIsRegistering(false);
                   setPassword("");
@@ -142,9 +131,9 @@ export default function LoginScreen() {
     } catch (err: any) {
       await triggerHaptic("error");
       Alert.alert(
-        "Gangguan Koneksi Supabase",
+        "Gangguan Koneksi",
         err?.message ||
-          "Tidak dapat menjangkau server Supabase. Periksa internet & konfigurasi .env."
+          "Tidak dapat menghubungi server Supabase. Periksa internet Anda."
       );
     } finally {
       setLoading(false);
@@ -162,128 +151,137 @@ export default function LoginScreen() {
           keyboardShouldPersistTaps="handled"
         >
           <View style={authStyles.cardWrapper}>
-            {/* HEADER BRANDING CHILEORENT */}
+            {/* BRAND HEADER */}
             <View style={authStyles.headerArea}>
-              <View style={authStyles.brandBadge}>
-                <Text style={authStyles.brandBadgeText}>
-                  🔐 PORTAL OTENTIKASI CHILEORENT
-                </Text>
-              </View>
-              <Text style={authStyles.headingTitle}>
-                {isRegistering
-                  ? "Daftar Akun Chileorent"
-                  : "Masuk ke Akun Anda"}
-              </Text>
+              <Text style={authStyles.headingTitle}>Chileorent</Text>
               <Text style={authStyles.subtitle}>
-                {isRegistering
-                  ? "Pilih peran akun (Pengguna atau Admin) untuk mendapatkan akses dasbor yang sesuai."
-                  : "Masuk dengan sesi Pengguna (Customer) atau Admin Pengelola melalui Supabase Auth."}
+                Marketplace Sewa &amp; Alih Fungsi Kostum Cosplay
               </Text>
             </View>
 
-            {/* CLOUD BRIDGE NOTICE JIKA .ENV BELUM AKTIF */}
-            {cloudStatus && !cloudStatus.connected && (
-              <View
-                style={{
-                  backgroundColor: "#fffbeb",
-                  borderWidth: 1,
-                  borderColor: "#fde68a",
-                  borderRadius: 12,
-                  padding: 12,
-                  marginBottom: 14,
-                }}
-              >
-                <Text
-                  style={{ fontSize: 12, fontWeight: "700", color: "#92400e" }}
-                >
-                  ⚠️ Koneksi Supabase Belum Terjangkau
-                </Text>
-                <Text
-                  style={{ fontSize: 11, color: "#78350f", marginTop: 2 }}
-                >
-                  {cloudStatus.message}
-                </Text>
-              </View>
-            )}
-
             {/* FORM CARD */}
             <View style={authStyles.formCard}>
-              {/* PILIH PERAN AKUN (SESUAI WEB login.html & register.html) */}
-              <View style={authStyles.inputGroup}>
-                <Text style={authStyles.inputLabel}>
-                  {isRegistering
-                    ? "PILIH PERAN AKUN ANDA"
-                    : "PERAN SESI (PETUNJUK LOGIN)"}
-                </Text>
-                <View style={authStyles.roleSelectorRow}>
-                  <TouchableOpacity
-                    style={[
-                      authStyles.roleChip,
-                      selectedRole === "customer" && authStyles.roleChipActive,
-                    ]}
-                    onPress={() => handleSelectRole("customer")}
-                    disabled={loading}
-                    activeOpacity={0.75}
-                  >
-                    <Text
-                      style={[
-                        authStyles.roleChipText,
-                        selectedRole === "customer" &&
-                          authStyles.roleChipTextActive,
-                      ]}
-                    >
-                      🎭 Pengguna / Customer
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[
-                      authStyles.roleChip,
-                      selectedRole === "admin" && authStyles.roleChipActive,
-                    ]}
-                    onPress={() => handleSelectRole("admin")}
-                    disabled={loading}
-                    activeOpacity={0.75}
-                  >
-                    <Text
-                      style={[
-                        authStyles.roleChipText,
-                        selectedRole === "admin" &&
-                          authStyles.roleChipTextActive,
-                      ]}
-                    >
-                      👑 Admin
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                <Text
+              {/* TAB MASUK / DAFTAR */}
+              <View
+                style={{
+                  flexDirection: "row",
+                  backgroundColor: "#f1f5f9",
+                  borderRadius: 10,
+                  padding: 4,
+                  gap: 4,
+                }}
+              >
+                <Pressable
                   style={{
-                    fontSize: 11,
-                    color: selectedRole === "admin" ? "#4338ca" : "#64748b",
-                    marginTop: 4,
-                    lineHeight: 16,
+                    flex: 1,
+                    paddingVertical: 9,
+                    borderRadius: 8,
+                    alignItems: "center",
+                    backgroundColor: !isRegistering ? "#ffffff" : "transparent",
+                  }}
+                  onPress={() => {
+                    triggerHaptic("light");
+                    setIsRegistering(false);
+                    setPassword("");
                   }}
                 >
-                  {selectedRole === "admin"
-                    ? "Akses Admin: Dashboard Pengelola, CRUD Database Kostum Supabase, Kurasi Grade A/B/C, & Pengawasan Escrow."
-                    : "Akses Pengguna: Beranda, Katalog Sewa, Booking DP/Escrow, Form Alih Fungsi (Nego 0-8%), & Dashboard Customer."}
-                </Text>
+                  <Text
+                    style={{
+                      fontSize: 13,
+                      fontWeight: "700",
+                      color: !isRegistering ? "#4338ca" : "#64748b",
+                    }}
+                  >
+                    Masuk
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={{
+                    flex: 1,
+                    paddingVertical: 9,
+                    borderRadius: 8,
+                    alignItems: "center",
+                    backgroundColor: isRegistering ? "#ffffff" : "transparent",
+                  }}
+                  onPress={() => {
+                    triggerHaptic("light");
+                    setIsRegistering(true);
+                    setPassword("");
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 13,
+                      fontWeight: "700",
+                      color: isRegistering ? "#4338ca" : "#64748b",
+                    }}
+                  >
+                    Daftar Akun
+                  </Text>
+                </Pressable>
               </View>
 
-              {/* FIELD TAMBAHAN SAAT REGISTER (SESUAI register.html) */}
+              {/* FIELD PERAN & IDENTITAS KHUSUS SAAT DAFTAR AKUN */}
               {isRegistering && (
                 <>
                   <View style={authStyles.inputGroup}>
+                    <Text style={authStyles.inputLabel}>PERAN AKUN</Text>
+                    <View style={authStyles.roleSelectorRow}>
+                      <TouchableOpacity
+                        style={[
+                          authStyles.roleChip,
+                          selectedRole === "customer" &&
+                            authStyles.roleChipActive,
+                        ]}
+                        onPress={() => handleSelectRole("customer")}
+                        disabled={loading}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={{ fontSize: 14 }}>🎭</Text>
+                        <Text
+                          style={[
+                            authStyles.roleChipText,
+                            selectedRole === "customer" &&
+                              authStyles.roleChipTextActive,
+                          ]}
+                        >
+                          Customer
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={[
+                          authStyles.roleChip,
+                          selectedRole === "admin" && authStyles.roleChipActive,
+                        ]}
+                        onPress={() => handleSelectRole("admin")}
+                        disabled={loading}
+                        activeOpacity={0.75}
+                      >
+                        <Text style={{ fontSize: 14 }}>👑</Text>
+                        <Text
+                          style={[
+                            authStyles.roleChipText,
+                            selectedRole === "admin" &&
+                              authStyles.roleChipTextActive,
+                          ]}
+                        >
+                          Admin
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+
+                  <View style={authStyles.inputGroup}>
                     <Text style={authStyles.inputLabel}>
-                      NAMA LENGKAP / NAMA RENTAL
+                      NAMA LENGKAP / RENTAL
                     </Text>
                     <TextInput
                       style={authStyles.textInput}
                       placeholder={
                         selectedRole === "admin"
-                          ? "Contoh: Kurogane Hub Admin"
-                          : "Contoh: Alisa Putri / Sakura Wardrobe"
+                          ? "Kurogane Hub Admin"
+                          : "Alisa Putri"
                       }
                       placeholderTextColor="#94a3b8"
                       value={callsign}
@@ -295,7 +293,7 @@ export default function LoginScreen() {
 
                   <View style={{ flexDirection: "row", gap: 10 }}>
                     <View style={[authStyles.inputGroup, { flex: 1 }]}>
-                      <Text style={authStyles.inputLabel}>NO. WHATSAPP</Text>
+                      <Text style={authStyles.inputLabel}>WHATSAPP</Text>
                       <TextInput
                         style={authStyles.textInput}
                         placeholder="081234567890"
@@ -308,7 +306,7 @@ export default function LoginScreen() {
                     </View>
 
                     <View style={[authStyles.inputGroup, { flex: 1 }]}>
-                      <Text style={authStyles.inputLabel}>KOTA / DOMISILI</Text>
+                      <Text style={authStyles.inputLabel}>KOTA</Text>
                       <TextInput
                         style={authStyles.textInput}
                         placeholder="Kota Bandung"
@@ -324,13 +322,13 @@ export default function LoginScreen() {
 
               {/* INPUT EMAIL */}
               <View style={authStyles.inputGroup}>
-                <Text style={authStyles.inputLabel}>ALAMAT EMAIL</Text>
+                <Text style={authStyles.inputLabel}>EMAIL</Text>
                 <TextInput
                   style={authStyles.textInput}
                   placeholder={
-                    selectedRole === "admin"
+                    isRegistering && selectedRole === "admin"
                       ? "admin@chileorent.com"
-                      : "alisa@cosplay.id"
+                      : "nama@email.com"
                   }
                   placeholderTextColor="#94a3b8"
                   value={email}
@@ -371,35 +369,11 @@ export default function LoginScreen() {
                   <ActivityIndicator color="#ffffff" size="small" />
                 ) : (
                   <Text style={authStyles.primaryBtnText}>
-                    {isRegistering
-                      ? `Daftar sebagai ${selectedRole === "admin" ? "Admin" : "Customer"} →`
-                      : "Masuk ke Dashboard Akun →"}
+                    {isRegistering ? "Daftar Sekarang" : "Masuk"}
                   </Text>
                 )}
               </TouchableOpacity>
-
-              {/* SWITCH LOGIN <-> REGISTER */}
-              <TouchableOpacity
-                style={authStyles.switchModeBtn}
-                onPress={() => {
-                  setIsRegistering(!isRegistering);
-                  setPassword("");
-                }}
-                disabled={loading}
-                activeOpacity={0.7}
-              >
-                <Text style={authStyles.switchModeText}>
-                  {isRegistering
-                    ? "Sudah memiliki akun? Masuk Portal di sini"
-                    : "Belum memiliki akun? Daftar Akun Baru →"}
-                </Text>
-              </TouchableOpacity>
             </View>
-
-            <Text style={authStyles.footerSecurityText}>
-              🔒 Sesi autentikasi Admin & Customer diamankan di Hardware Vault
-              (Expo SecureStore + Supabase Auth).
-            </Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

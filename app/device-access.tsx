@@ -187,14 +187,14 @@ export default function DeviceAccessScreen() {
         {/* HEADER */}
         <View style={deviceAccessStyles.headerCard}>
           <Text style={deviceAccessStyles.headerBadge}>
-            MODUL 5 · NATIVE DEVICE ACCESS
+            VERIFIKASI &amp; PERANGKAT
           </Text>
           <Text style={deviceAccessStyles.headerTitle}>
-            Studio Verifikasi & Perangkat Chileorent
+            Studio QC &amp; Titik COD Chileorent
           </Text>
           <Text style={deviceAccessStyles.headerSubtitle}>
-            Integrasi Camera, Location, Document Picker (Modul 5) serta Haptics,
-            Clipboard, Device Info, dan Network Status.
+            Foto inspeksi fisik kostum, ambil koordinat titik COD, dan
+            lampirkan dokumen kurasi / KYC.
           </Text>
         </View>
 

@@ -76,6 +76,8 @@ export const FALLBACK_REPURPOSING: RepurposingRecord[] = [
     gradeAdmin: "Grade A (95%)",
     status: "Disetujui Chileorent",
     statusEscrow: "Dana Ditransfer ke Rekening Penjual",
+    namaBank: "BCA",
+    noRekening: "8810293847",
   },
   {
     idRepurposing: 2,
@@ -94,6 +96,8 @@ export const FALLBACK_REPURPOSING: RepurposingRecord[] = [
     gradeAdmin: "Menunggu Kurasi Fisik Admin",
     status: "Proses Verifikasi Fisik",
     statusEscrow: "Menunggu Review Admin",
+    namaBank: "Mandiri",
+    noRekening: "1300019283746",
   },
 ];
 
@@ -123,6 +127,13 @@ export const FALLBACK_ESCROW: EscrowTransaction[] = [
 ];
 
 function mapRentalRow(r: any): RentalRecord {
+  const rawDeposit =
+    typeof r.status_deposit === "string" ? r.status_deposit : "";
+  const proofMatch = rawDeposit.match(/\[Bukti:\s*(.*?)\s*\|\s*(.*?)\]/);
+  const cleanDeposit = rawDeposit
+    .replace(/\s*\[Bukti:\s*.*?\s*\|\s*.*?\]/, "")
+    .trim();
+
   return {
     idRental: Number(r.id_rental),
     kodeBooking: r.kode_booking,
@@ -137,16 +148,24 @@ function mapRentalRow(r: any): RentalRecord {
     totalDibayar: Number(r.total_dibayar || 0),
     sisaTagihan: Number(r.sisa_tagihan || 0),
     uangJaminan: Number(r.uang_jaminan || 0),
-    statusDeposit: r.status_deposit,
+    statusDeposit: cleanDeposit,
     statusBarang: r.status_barang,
     kurir: r.kurir,
     nomorResi: r.nomor_resi,
+    buktiPembayaranUri: r.bukti_pembayaran_uri || proofMatch?.[2] || null,
+    buktiPembayaranNama: r.bukti_pembayaran_nama || proofMatch?.[1] || null,
     userId: r.user_id ?? null,
     createdAt: r.created_at,
   };
 }
 
 function mapRepurposingRow(r: any): RepurposingRecord {
+  const rawDoc = typeof r.dokumen_kyc === "string" ? r.dokumen_kyc : "";
+  const payoutMatch = rawDoc.match(/\[Rekening:\s*(.*?)\s*\|\s*(.*?)\]/);
+  const cleanDoc = rawDoc
+    .replace(/\s*\[Rekening:\s*.*?\s*\|\s*.*?\]/, "")
+    .trim();
+
   return {
     idRepurposing: Number(r.id_repurposing),
     kodePengajuan: r.kode_pengajuan,
@@ -167,7 +186,9 @@ function mapRepurposingRow(r: any): RepurposingRecord {
     catatanMinus: r.catatan_minus ?? "",
     fotoVerifikasiUri: r.foto_verifikasi_uri ?? null,
     lokasiPickup: r.lokasi_pickup ?? null,
-    dokumenKyc: r.dokumen_kyc ?? null,
+    dokumenKyc: cleanDoc || null,
+    namaBank: r.nama_bank || payoutMatch?.[1] || "",
+    noRekening: r.no_rekening || payoutMatch?.[2] || "",
     userId: r.user_id ?? null,
     createdAt: r.created_at,
   };
@@ -189,7 +210,10 @@ function mapEscrowRow(r: any): EscrowTransaction {
   };
 }
 
-export async function fetchRentals(): Promise<{
+export async function fetchRentals(options?: {
+  userId?: string | null;
+  includeAll?: boolean;
+}): Promise<{
   data: RentalRecord[];
   source: "supabase" | "fallback";
 }> {
@@ -202,7 +226,12 @@ export async function fetchRentals(): Promise<{
       .select("*")
       .order("id_rental", { ascending: false });
     if (error) return { data: FALLBACK_RENTALS, source: "fallback" };
-    return { data: (data || []).map(mapRentalRow), source: "supabase" };
+    const mapped = (data || []).map(mapRentalRow);
+    const filtered =
+      !options?.includeAll && options?.userId
+        ? mapped.filter((r) => !r.userId || r.userId === options.userId)
+        : mapped;
+    return { data: filtered, source: "supabase" };
   } catch {
     return { data: FALLBACK_RENTALS, source: "fallback" };
   }
@@ -213,33 +242,71 @@ export async function createRentalBooking(
   ownerName: string,
   userId?: string | null
 ): Promise<RentalRecord> {
-  const { data, error } = await supabase
+  const proofUri = input.buktiPembayaranUri ?? null;
+  const proofName = input.buktiPembayaranNama ?? null;
+  const basePayload = {
+    kode_booking: input.kodeBooking,
+    id_kostum: input.idKostum ?? null,
+    nama_kostum: input.namaKostum,
+    nama_penyewa: input.namaPenyewa,
+    telepon_penyewa: input.teleponPenyewa ?? "",
+    tanggal_mulai: input.tanggalMulai,
+    durasi_hari: input.durasiHari,
+    tanggal_selesai: input.tanggalSelesai,
+    skema_bayar: input.skemaBayar,
+    total_dibayar: input.totalDibayar,
+    sisa_tagihan: input.sisaTagihan,
+    uang_jaminan: input.uangJaminan,
+    status_deposit: input.statusDeposit,
+    status_barang: input.statusBarang,
+    kurir: input.kurir,
+    nomor_resi: input.nomorResi,
+    ...(userId ? { user_id: userId } : {}),
+  };
+
+  let insertedRow: any = null;
+  const firstAttempt = await supabase
     .from("rentals")
     .insert([
       {
-        kode_booking: input.kodeBooking,
-        id_kostum: input.idKostum ?? null,
-        nama_kostum: input.namaKostum,
-        nama_penyewa: input.namaPenyewa,
-        telepon_penyewa: input.teleponPenyewa ?? "",
-        tanggal_mulai: input.tanggalMulai,
-        durasi_hari: input.durasiHari,
-        tanggal_selesai: input.tanggalSelesai,
-        skema_bayar: input.skemaBayar,
-        total_dibayar: input.totalDibayar,
-        sisa_tagihan: input.sisaTagihan,
-        uang_jaminan: input.uangJaminan,
-        status_deposit: input.statusDeposit,
-        status_barang: input.statusBarang,
-        kurir: input.kurir,
-        nomor_resi: input.nomorResi,
-        ...(userId ? { user_id: userId } : {}),
+        ...basePayload,
+        bukti_pembayaran_uri: proofUri,
+        bukti_pembayaran_nama: proofName,
       },
     ])
     .select()
     .single();
 
-  if (error) throw new Error(error.message);
+  if (!firstAttempt.error) {
+    insertedRow = firstAttempt.data;
+  } else {
+    const errMsg = firstAttempt.error.message.toLowerCase();
+    const missingProofCols =
+      firstAttempt.error.code === "PGRST204" ||
+      errMsg.includes("bukti_pembayaran");
+    if (!missingProofCols) {
+      throw new Error(firstAttempt.error.message);
+    }
+
+    const encodedProof = proofUri
+      ? ` [Bukti: ${proofName || "bukti-bayar.jpg"} | ${proofUri}]`
+      : "";
+    const fallbackAttempt = await supabase
+      .from("rentals")
+      .insert([
+        {
+          ...basePayload,
+          status_deposit: `${input.statusDeposit}${encodedProof}`,
+        },
+      ])
+      .select()
+      .single();
+
+    if (fallbackAttempt.error) {
+      throw new Error(fallbackAttempt.error.message);
+    }
+    insertedRow = fallbackAttempt.data;
+  }
 
   // Otomatis catat dana masuk ke rekening bersama Escrow (sesuai ChileoDB.addRental di Web)
   await supabase.from("escrow_transactions").insert([
@@ -256,7 +323,104 @@ export async function createRentalBooking(
     },
   ]);
 
-  return mapRentalRow(data);
+  // Sinkronkan counter jumlah_sewa kostum jika ID kostum tersedia
+  if (input.idKostum) {
+    try {
+      const { data: kostumRow } = await supabase
+        .from("kostums")
+        .select("jumlah_sewa")
+        .eq("id_kostum", input.idKostum)
+        .single();
+      if (kostumRow) {
+        await supabase
+          .from("kostums")
+          .update({ jumlah_sewa: Number(kostumRow.jumlah_sewa || 0) + 1 })
+          .eq("id_kostum", input.idKostum);
+      }
+    } catch {
+      // Tetap lanjut bila kolom belum tersinkron
+    }
+  }
+
+  return mapRentalRow(insertedRow);
+}
+
+export async function settleRentalRemainingBill(
+  rental: RentalRecord,
+  userId?: string | null,
+  paymentProof?: { uri: string; name: string } | null
+): Promise<RentalRecord> {
+  const updatedPaid = (rental.totalDibayar || 0) + (rental.sisaTagihan || 0);
+  const updatePayload: Record<string, unknown> = {
+    total_dibayar: updatedPaid,
+    sisa_tagihan: 0,
+    skema_bayar: "Lunas (Pelunasan DP)",
+  };
+
+  if (paymentProof) {
+    updatePayload.bukti_pembayaran_uri = paymentProof.uri;
+    updatePayload.bukti_pembayaran_nama = paymentProof.name;
+  }
+
+  let updatedRow: any = null;
+  const firstAttempt = await supabase
+    .from("rentals")
+    .update(updatePayload)
+    .eq("id_rental", rental.idRental)
+    .select()
+    .single();
+
+  if (!firstAttempt.error) {
+    updatedRow = firstAttempt.data;
+  } else {
+    const errMsg = firstAttempt.error.message.toLowerCase();
+    const missingProofCols =
+      firstAttempt.error.code === "PGRST204" ||
+      errMsg.includes("bukti_pembayaran");
+    if (!missingProofCols) {
+      throw new Error(firstAttempt.error.message);
+    }
+
+    const encodedProof = paymentProof
+      ? ` [Bukti: ${paymentProof.name || "bukti-pelunasan.jpg"} | ${paymentProof.uri}]`
+      : "";
+    const fallbackAttempt = await supabase
+      .from("rentals")
+      .update({
+        total_dibayar: updatedPaid,
+        sisa_tagihan: 0,
+        skema_bayar: "Lunas (Pelunasan DP)",
+        ...(encodedProof
+          ? { status_deposit: `${rental.statusDeposit}${encodedProof}` }
+          : {}),
+      })
+      .eq("id_rental", rental.idRental)
+      .select()
+      .single();
+
+    if (fallbackAttempt.error) {
+      throw new Error(fallbackAttempt.error.message);
+    }
+    updatedRow = fallbackAttempt.data;
+  }
+
+  if (rental.sisaTagihan > 0) {
+    await supabase.from("escrow_transactions").insert([
+      {
+        kode_escrow: "ESC-" + Math.floor(1000 + Math.random() * 9000),
+        jenis_alur: `Pelunasan DP (${rental.kodeBooking})`,
+        nama_perental: rental.namaPenyewa,
+        nama_pemilik: "Kurogane Rental (Mitra)",
+        nominal_escrow: rental.sisaTagihan,
+        nominal_deposit: 0,
+        status_dana: "Menunggu Approval Admin",
+        kondisi_barang: rental.statusBarang,
+        ...(userId ? { user_id: userId } : {}),
+      },
+    ]);
+  }
+
+  return mapRentalRow(updatedRow);
 }
 
 export async function updateRentalTracking(
@@ -278,7 +442,25 @@ export async function updateRentalTracking(
   return mapRentalRow(data);
 }
 
-export async function fetchRepurposing(): Promise<{
+export async function updateRentalStatus(
+  idRental: number,
+  statusBarang: string
+): Promise<RentalRecord> {
+  const { data, error } = await supabase
+    .from("rentals")
+    .update({ status_barang: statusBarang })
+    .eq("id_rental", idRental)
+    .select()
+    .single();
+
+  if (error) throw new Error(error.message);
+  return mapRentalRow(data);
+}
+
+export async function fetchRepurposing(options?: {
+  userId?: string | null;
+  includeAll?: boolean;
+}): Promise<{
   data: RepurposingRecord[];
   source: "supabase" | "fallback";
 }> {
@@ -291,7 +473,12 @@ export async function fetchRepurposing(): Promise<{
       .select("*")
       .order("id_repurposing", { ascending: false });
     if (error) return { data: FALLBACK_REPURPOSING, source: "fallback" };
-    return { data: (data || []).map(mapRepurposingRow), source: "supabase" };
+    const mapped = (data || []).map(mapRepurposingRow);
+    const filtered =
+      !options?.includeAll && options?.userId
+        ? mapped.filter((r) => !r.userId || r.userId === options.userId)
+        : mapped;
+    return { data: filtered, source: "supabase" };
   } catch {
     return { data: FALLBACK_REPURPOSING, source: "fallback" };
   }
@@ -301,37 +488,76 @@ export async function createRepurposingSubmission(
   input: RepurposingInput,
   userId?: string | null
 ): Promise<RepurposingRecord> {
-  const { data, error } = await supabase
+  const bankName = (input.namaBank ?? "").trim();
+  const accountNo = (input.noRekening ?? "").trim();
+  const basePayload = {
+    kode_pengajuan: input.kodePengajuan,
+    nama_pemilik: input.namaPemilik,
+    kategori_pemilik: input.kategoriPemilik,
+    karakter: input.karakter,
+    seri: input.seri,
+    ukuran: input.ukuran,
+    skema: input.skema,
+    label_skema: input.labelSkema,
+    harga_awal: input.hargaAwal,
+    toleransi_nego: input.toleransiNego,
+    harga_terendah: input.hargaTerendah,
+    grade_pengajuan: input.gradePengajuan,
+    grade_admin: input.gradeAdmin,
+    status: input.status,
+    status_escrow: input.statusEscrow,
+    catatan_minus: input.catatanMinus ?? "",
+    foto_verifikasi_uri: input.fotoVerifikasiUri ?? null,
+    lokasi_pickup: input.lokasiPickup ?? null,
+    dokumen_kyc: input.dokumenKyc ?? null,
+    ...(userId ? { user_id: userId } : {}),
+  };
+
+  const firstAttempt = await supabase
     .from("repurposing")
     .insert([
       {
-        kode_pengajuan: input.kodePengajuan,
-        nama_pemilik: input.namaPemilik,
-        kategori_pemilik: input.kategoriPemilik,
-        karakter: input.karakter,
-        seri: input.seri,
-        ukuran: input.ukuran,
-        skema: input.skema,
-        label_skema: input.labelSkema,
-        harga_awal: input.hargaAwal,
-        toleransi_nego: input.toleransiNego,
-        harga_terendah: input.hargaTerendah,
-        grade_pengajuan: input.gradePengajuan,
-        grade_admin: input.gradeAdmin,
-        status: input.status,
-        status_escrow: input.statusEscrow,
-        catatan_minus: input.catatanMinus ?? "",
-        foto_verifikasi_uri: input.fotoVerifikasiUri ?? null,
-        lokasi_pickup: input.lokasiPickup ?? null,
-        dokumen_kyc: input.dokumenKyc ?? null,
-        ...(userId ? { user_id: userId } : {}),
+        ...basePayload,
+        nama_bank: bankName,
+        no_rekening: accountNo,
       },
     ])
     .select()
     .single();
 
-  if (error) throw new Error(error.message);
-  return mapRepurposingRow(data);
+  if (!firstAttempt.error) {
+    return mapRepurposingRow(firstAttempt.data);
+  }
+
+  const errMsg = firstAttempt.error.message.toLowerCase();
+  const missingBankColumns =
+    firstAttempt.error.code === "PGRST204" ||
+    errMsg.includes("nama_bank") ||
+    errMsg.includes("no_rekening");
+
+  if (!missingBankColumns) {
+    throw new Error(firstAttempt.error.message);
+  }
+
+  const encodedPayout =
+    bankName || accountNo ? `[Rekening: ${bankName} | ${accountNo}]` : "";
+  const combinedDoc = [input.dokumenKyc?.trim(), encodedPayout]
+    .filter(Boolean)
+    .join(" ");
+
+  const fallbackAttempt = await supabase
+    .from("repurposing")
+    .insert([
+      {
+        ...basePayload,
+        dokumen_kyc: combinedDoc || null,
+      },
+    ])
+    .select()
+    .single();
+
+  if (fallbackAttempt.error) throw new Error(fallbackAttempt.error.message);
+  return mapRepurposingRow(fallbackAttempt.data);
 }
 
 export async function updateRepurposingCurator(
@@ -354,6 +580,55 @@ export async function updateRepurposingCurator(
 
   if (error) throw new Error(error.message);
   return mapRepurposingRow(data);
+}
+
+export async function publishRepurposingToKostum(
+  item: RepurposingRecord,
+  userId?: string | null
+): Promise<void> {
+  const hargaSewa =
+    item.skema === "titip_sewa"
+      ? item.hargaAwal
+      : Math.max(85000, Math.round((item.hargaAwal * 0.12) / 5000) * 5000);
+  const gradeLetter = item.gradeAdmin.includes("B")
+    ? "B"
+    : item.gradeAdmin.includes("C")
+      ? "C"
+      : "A";
+
+  const { error } = await supabase.from("kostums").insert([
+    {
+      kode_kostum: item.kodePengajuan.toLowerCase(),
+      nama_kostum: `${item.karakter} - ${item.seri}`,
+      karakter: item.karakter,
+      seri: item.seri,
+      kategori: "anime",
+      ukuran: ["S", "M", "L", "XL", "Custom"].includes(item.ukuran)
+        ? item.ukuran
+        : "M",
+      gender: "unisex",
+      grade: gradeLetter,
+      pemilik: item.namaPemilik,
+      id_seri: 1,
+      id_kategori: 1,
+      id_ukuran: 2,
+      id_grade: gradeLetter === "B" ? 2 : gradeLetter === "C" ? 3 : 1,
+      id_pemilik: 2,
+      harga_sewa: hargaSewa,
+      kelengkapan: ["wig", "accessories"],
+      rating: 4.9,
+      jumlah_sewa: 0,
+      status: "tersedia",
+      deskripsi:
+        item.catatanMinus?.trim() ||
+        `Kostum alih fungsi (${item.labelSkema}) · Kurasi ${item.gradeAdmin}`,
+      lokasi_pickup: item.lokasiPickup ?? "Bandung Hub",
+      dokumen_kurasi: item.dokumenKyc ?? item.kodePengajuan,
+      ...(userId ? { user_id: userId } : {}),
+    },
+  ]);
+
+  if (error) throw new Error(error.message);
 }
 
 export async function fetchEscrowTransactions(): Promise<{
@@ -382,6 +657,7 @@ export async function releaseEscrowTransaction(
     .from("escrow_transactions")
     .update({
       status_dana: "Dana Dilepas & Refund Selesai",
+      kondisi_barang: "Barang Kembali Aman",
     })
     .eq("id_escrow", idEscrow)
     .select()

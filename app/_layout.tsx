@@ -18,11 +18,17 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { AuthProvider, NotificationProvider, useAuth } from "@/context";
+import {
+  AuthProvider,
+  NotificationProvider,
+  useAuth,
+  useNotifications,
+} from "@/context";
 import { InAppNotificationBanner } from "@/components";
 
 function RootLayoutNav() {
   const { session, isAdmin, isLoading, signOut } = useAuth();
+  const { unreadRealtimeCount } = useNotifications();
   const segments = useSegments();
   const router = useRouter();
 
@@ -83,6 +89,23 @@ function RootLayoutNav() {
 
   const renderHeaderRight = () => (
     <View style={styles.headerRightRow}>
+      <TouchableOpacity
+        onPress={() => router.push("/notifications" as any)}
+        style={[
+          styles.headerNotifBtn,
+          isAdmin && styles.headerNotifBtnAdmin,
+        ]}
+        activeOpacity={0.7}
+      >
+        <Text style={styles.headerNotifText}>🔔</Text>
+        {unreadRealtimeCount > 0 ? (
+          <View style={styles.notifBadge}>
+            <Text style={styles.notifBadgeText}>
+              {unreadRealtimeCount > 9 ? "9+" : unreadRealtimeCount}
+            </Text>
+          </View>
+        ) : null}
+      </TouchableOpacity>
       <View
         style={[
           styles.rolePill,
@@ -95,7 +118,7 @@ function RootLayoutNav() {
             isAdmin ? styles.roleTextAdmin : styles.roleTextCustomer,
           ]}
         >
-          {isAdmin ? "👑 Admin" : "🎭 Customer"}
+          {isAdmin ? "Admin" : "Customer"}
         </Text>
       </View>
       <TouchableOpacity
@@ -136,26 +159,26 @@ function RootLayoutNav() {
       <Stack.Screen
         name="catalog"
         options={{
-          headerTitle: "Katalog Sewa Kostum",
+          headerTitle: "Katalog Sewa",
           headerRight: renderHeaderRight,
         }}
       />
       <Stack.Screen
         name="kostum/[idKostum]"
         options={{
-          headerTitle: "Detail Sewa & Escrow",
+          headerTitle: "Detail Kostum",
         }}
       />
       <Stack.Screen
         name="alih-fungsi"
         options={{
-          headerTitle: "Alih Fungsi Kostum (Nego 0-8%)",
+          headerTitle: "Alih Fungsi Kostum",
         }}
       />
       <Stack.Screen
         name="dashboard"
         options={{
-          headerTitle: "Dashboard Customer",
+          headerTitle: "Dashboard Saya",
           headerRight: renderHeaderRight,
         }}
       />
@@ -171,26 +194,18 @@ function RootLayoutNav() {
         }}
       />
 
-      {/* Layar Studio Expo Device Access (Modul 5) */}
+      {/* Layar Verifikasi Perangkat & Pusat Notifikasi */}
       <Stack.Screen
         name="device-access"
         options={{
-          headerTitle: "Device Access (Modul 5)",
+          headerTitle: "Verifikasi QC & COD",
         }}
       />
 
-      {/* Layar Pusat Notifikasi & Push Notifications (Modul 6) */}
       <Stack.Screen
         name="notifications"
         options={{
-          headerTitle: "Notifikasi & Push (Modul 6)",
-        }}
-      />
-
-      <Stack.Screen
-        name="notes"
-        options={{
-          headerTitle: "Catatan",
+          headerTitle: "Notifikasi",
         }}
       />
     </Stack>
@@ -224,7 +239,36 @@ const styles = StyleSheet.create({
   headerRightRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
+  },
+  headerNotifBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: "#f1f5f9",
+  },
+  headerNotifBtnAdmin: {
+    backgroundColor: "rgba(255, 255, 255, 0.14)",
+  },
+  headerNotifText: {
+    fontSize: 13,
+  },
+  notifBadge: {
+    minWidth: 15,
+    height: 15,
+    borderRadius: 8,
+    paddingHorizontal: 3,
+    backgroundColor: "#ef4444",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  notifBadgeText: {
+    color: "#ffffff",
+    fontSize: 9,
+    fontWeight: "800",
   },
   rolePill: {
     paddingHorizontal: 8,
@@ -248,13 +292,13 @@ const styles = StyleSheet.create({
     color: "#4338ca",
   },
   headerLogoutBtn: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 5,
     borderRadius: 8,
     backgroundColor: "#fee2e2",
   },
   headerLogoutText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: "700",
     color: "#dc2626",
   },

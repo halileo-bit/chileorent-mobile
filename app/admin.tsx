@@ -1,12 +1,10 @@
 /* =========================================================
- * Admin Dashboard Pusat (Mirrors Web admin-dashboard.html &
+ * Admin Dashboard Pusat (Selaras Web admin-dashboard.html &
  * dashboard-rental.html #view-owner-luas)
  * - STRICT Role Protection Guard (Hanya role === "admin")
- * - Sub-tab 1: CRUD Database Kostum di Supabase (Create, Read, Update, Delete + Seed)
- * - Sub-tab 2: Antrean Kurasi Alih Fungsi (Setujui Grade A/B/C atau Revisi)
- * - Sub-tab 3: Pengawasan Escrow & Input Resi Sewa
- * - Terintegrasi penuh dengan Expo Device Access (Location, Document, Camera,
- *   Haptics, Clipboard, Device, Network)
+ * - Tab 1: Katalog & CRUD Kostum Supabase (Collapsible Form)
+ * - Tab 2: Kurasi Alih Fungsi & Terbitkan ke Katalog
+ * - Tab 3: Pengawasan Escrow, Status Sewa, & Input Resi
  * ========================================================= */
 
 import React, { useCallback, useMemo, useRef, useState } from "react";
@@ -21,7 +19,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
   grades,
   kategoris,
@@ -29,7 +27,7 @@ import {
   seris,
   ukurans,
 } from "@/constants";
-import { useAuth } from "@/context";
+import { useAuth, useNotifications } from "@/context";
 import {
   formatRupiah,
   getGrade,
@@ -50,19 +48,18 @@ import {
   fetchRentals,
   fetchRepurposing,
   generateResiNumber,
-  getDeviceHardwareProfile,
-  getDeviceNetworkStatus,
   NOTIFICATION_CHANNELS,
+  notifyPushTokensByRoleAsync,
   pickCuratedDocument,
+  publishRepurposingToKostum,
   releaseEscrowTransaction,
   seedInitialKostums,
-  sendLocalNotificationNow,
   triggerHaptic,
   updateKostum,
+  updateRentalStatus,
   updateRentalTracking,
   updateRepurposingCurator,
 } from "@/services";
-import type { NetworkStatusInfo } from "@/services";
 import { adminStyles } from "@/styles";
 import type {
   EscrowTransaction,
@@ -83,29 +80,34 @@ const STATUS_OPTIONS: { value: KostumStatus; label: string }[] = [
 
 export default function AdminDashboardScreen() {
   const { user, isAdmin } = useAuth();
+  const {
+    registration,
+    triggerAutoNotification,
+    syncChangesNow,
+  } = useNotifications();
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const initialTab: AdminTab =
+    params.tab === "kurasi" || params.tab === "escrow"
+      ? params.tab
+      : "kostums";
   const scrollRef = useRef<ScrollView | null>(null);
-  const hardware = useMemo(() => getDeviceHardwareProfile(), []);
 
-  const [activeTab, setActiveTab] = useState<AdminTab>("kostums");
-
-  // DATA STATE
+  const [selectedTab, setSelectedTab] = useState<AdminTab | null>(null);
+  const activeTab: AdminTab = selectedTab ?? initialTab;
   const [kostums, setKostums] = useState<Kostum[]>([]);
   const [repurposingList, setRepurposingList] = useState<RepurposingRecord[]>(
     []
   );
   const [escrowList, setEscrowList] = useState<EscrowTransaction[]>([]);
   const [rentalsList, setRentalsList] = useState<RentalRecord[]>([]);
-  const [dataSource, setDataSource] = useState<"supabase" | "fallback">(
-    "supabase"
-  );
   const [cloudStatus, setCloudStatus] = useState<CloudBridgeResult | null>(
     null
   );
-  const [networkInfo, setNetworkInfo] = useState<NetworkStatusInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [showForm, setShowForm] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
   // CRUD FORM STATE
@@ -124,26 +126,22 @@ export default function AdminDashboardScreen() {
   const [fotoVerifikasiUri, setFotoVerifikasiUri] = useState("");
   const [locatingGps, setLocatingGps] = useState(false);
 
-  // INPUT RESI SEWA STATE
   const [resiDrafts, setResiDrafts] = useState<Record<number, string>>({});
 
   const loadAdminData = useCallback(async () => {
     try {
-      const [bridge, kRes, repRes, escRes, rentRes, net] = await Promise.all([
+      const [bridge, kRes, repRes, escRes, rentRes] = await Promise.all([
         testCloudBridge(),
         fetchKostums(),
-        fetchRepurposing(),
+        fetchRepurposing({ includeAll: true }),
         fetchEscrowTransactions(),
-        fetchRentals(),
-        getDeviceNetworkStatus(),
+        fetchRentals({ includeAll: true }),
       ]);
       setCloudStatus(bridge);
       setKostums(kRes.data);
-      setDataSource(kRes.source);
       setRepurposingList(repRes.data);
       setEscrowList(escRes.data);
       setRentalsList(rentRes.data);
-      setNetworkInfo(net);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -158,6 +156,7 @@ export default function AdminDashboardScreen() {
 
   const onRefresh = () => {
     setRefreshing(true);
+    syncChangesNow().catch(() => {});
     loadAdminData();
   };
 
@@ -188,25 +187,25 @@ export default function AdminDashboardScreen() {
     );
   }, [kostums, searchQuery]);
 
-  // STRICT ROLE GUARD (Customer tidak boleh mengakses halaman Admin)
+  // STRICT ROLE GUARD
   if (!isAdmin) {
     return (
       <SafeAreaView style={adminStyles.guardContainer}>
         <View style={adminStyles.guardCard}>
           <Text style={adminStyles.guardEmoji}>🛡️</Text>
           <Text style={adminStyles.guardTitle}>
-            Akses Ditolak — Khusus Administrator
+            Akses Khusus Administrator
           </Text>
           <Text style={adminStyles.guardDesc}>
-            Halaman ini hanya tersedia untuk sesi Admin. Silakan masuk
-            menggunakan akun ber-role Admin.
+            Silakan masuk dengan akun ber-role Admin untuk mengelola katalog &amp;
+            transaksi.
           </Text>
           <Pressable
             style={[adminStyles.primaryBtn, { width: "100%" }]}
             onPress={() => router.replace("/")}
           >
             <Text style={adminStyles.primaryBtnText}>
-              ← Kembali ke Beranda Customer
+              Kembali ke Beranda
             </Text>
           </Pressable>
         </View>
@@ -222,7 +221,7 @@ export default function AdminDashboardScreen() {
       Alert.alert("GPS COD Diambil", loc.formattedLabel);
     } catch (err: any) {
       await triggerHaptic("error");
-      Alert.alert("Gagal Mengakses GPS", err?.message || "Izin lokasi ditolak.");
+      Alert.alert("Gagal Akses GPS", err?.message || "Izin lokasi ditolak.");
     } finally {
       setLocatingGps(false);
     }
@@ -241,7 +240,6 @@ export default function AdminDashboardScreen() {
     }
   };
 
-  // CRUD: CREATE / UPDATE KOSTUM KE SUPABASE
   const handleSaveKostum = async () => {
     const cleanName = namaKostum.trim();
     const numericPrice = parseInt(hargaSewa.replace(/\D/g, ""), 10);
@@ -254,7 +252,7 @@ export default function AdminDashboardScreen() {
 
     if (isNaN(numericPrice) || numericPrice <= 0) {
       await triggerHaptic("warning");
-      Alert.alert("Validasi", "Harga sewa harus berupa angka > 0.");
+      Alert.alert("Validasi", "Harga sewa harus angka > 0.");
       return;
     }
 
@@ -276,28 +274,64 @@ export default function AdminDashboardScreen() {
       };
 
       if (editingId !== null) {
-        await updateKostum(editingId, payload);
+        const updated = await updateKostum(editingId, payload);
         await triggerHaptic("success");
+        await triggerAutoNotification({
+          eventKey: `kostum-upd-${updated.idKostum}-${updated.namaKostum}-${updated.status ?? "tersedia"}-${updated.hargaSewa}`,
+          title: `✏️ Kostum Diperbarui · #${editingId}`,
+          body: `${cleanName} (${status}, ${formatRupiah(numericPrice)}).`,
+          channelId: NOTIFICATION_CHANNELS.kurasi,
+          sourceLabel: "Perubahan Katalog Admin",
+          showSystemNotification: false,
+          showBanner: false,
+          markAsRead: true,
+          data: { route: "/admin", tab: "kostums", idKostum: editingId },
+        });
         Alert.alert(
-          "Berhasil Diperbarui",
-          `Kostum #${editingId} berhasil diperbarui di Supabase.`
+          "Diperbarui",
+          `Kostum #${editingId} berhasil diperbarui.`
         );
       } else {
         const created = await createKostum(payload, user?.id);
         await triggerHaptic("success");
+        await triggerAutoNotification({
+          eventKey: `kostum-new-${created.idKostum}`,
+          title: "🎭 Kostum Baru Ditambahkan",
+          body: `${created.namaKostum} masuk katalog (${created.status ?? "tersedia"}).`,
+          channelId: NOTIFICATION_CHANNELS.kurasi,
+          sourceLabel: "Perubahan Katalog Admin",
+          showSystemNotification: false,
+          showBanner: false,
+          markAsRead: true,
+          data: { route: "/admin", tab: "kostums", idKostum: created.idKostum },
+        });
+        if (created.status === "tersedia") {
+          notifyPushTokensByRoleAsync({
+            targetRole: "customer",
+            title: "🎭 Kostum Baru Siap Sewa!",
+            body: `${created.namaKostum} (${formatRupiah(created.hargaSewa)}/3hr) kini tersedia di katalog.`,
+            channelId: NOTIFICATION_CHANNELS.kurasi,
+            data: {
+              route: `/kostum/${created.idKostum}`,
+              idKostum: created.idKostum,
+            },
+            excludeToken: registration?.expoPushToken,
+          }).catch(() => {});
+        }
         Alert.alert(
-          "Kostum Ditambahkan",
-          `"${created.namaKostum}" (#${created.idKostum}) disimpan ke Supabase.`
+          "Ditambahkan",
+          `"${created.namaKostum}" berhasil ditambahkan.`
         );
       }
 
       resetForm();
+      setShowForm(false);
       await loadAdminData();
     } catch (err: any) {
       await triggerHaptic("error");
       Alert.alert(
-        "Operasi Supabase Gagal",
-        err?.message || "Periksa koneksi dan skema tabel kostums di Supabase."
+        "Gagal Menyimpan",
+        err?.message || "Periksa koneksi & skema Supabase."
       );
     } finally {
       setSubmitting(false);
@@ -319,33 +353,44 @@ export default function AdminDashboardScreen() {
     setLokasiPickup(item.lokasiPickup ?? "");
     setDokumenKurasi(item.dokumenKurasi ?? "");
     setFotoVerifikasiUri(item.fotoVerifikasiUri ?? "");
+    setShowForm(true);
     scrollRef.current?.scrollTo({ y: 0, animated: true });
   };
 
   const handleConfirmDelete = (item: Kostum) => {
     triggerHaptic("warning");
-    Alert.alert(
-      "Hapus Kostum?",
-      `Hapus "${item.namaKostum}" (#${item.idKostum}) dari Supabase?`,
-      [
-        { text: "Batal", style: "cancel" },
-        {
-          text: "Hapus",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await deleteKostum(item.idKostum);
-              await triggerHaptic("success");
-              if (editingId === item.idKostum) resetForm();
-              await loadAdminData();
-            } catch (err: any) {
-              await triggerHaptic("error");
-              Alert.alert("Gagal Menghapus", err?.message || "Error Supabase.");
+    Alert.alert("Hapus Kostum?", `Hapus "${item.namaKostum}"?`, [
+      { text: "Batal", style: "cancel" },
+      {
+        text: "Hapus",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await deleteKostum(item.idKostum);
+            await triggerHaptic("success");
+            await triggerAutoNotification({
+              eventKey: `kostum-del-${item.idKostum}`,
+              title: `🗑️ Kostum Dihapus · #${item.idKostum}`,
+              body: `${item.namaKostum} dihapus dari inventaris katalog.`,
+              channelId: NOTIFICATION_CHANNELS.kurasi,
+              sourceLabel: "Perubahan Katalog Admin",
+              showSystemNotification: false,
+              showBanner: false,
+              markAsRead: true,
+              data: { route: "/admin", tab: "kostums" },
+            });
+            if (editingId === item.idKostum) {
+              resetForm();
+              setShowForm(false);
             }
-          },
+            await loadAdminData();
+          } catch (err: any) {
+            await triggerHaptic("error");
+            Alert.alert("Gagal Menghapus", err?.message || "Error Supabase.");
+          }
         },
-      ]
-    );
+      },
+    ]);
   };
 
   const handleSeedKostums = async () => {
@@ -354,26 +399,25 @@ export default function AdminDashboardScreen() {
       const inserted = await seedInitialKostums(user?.id);
       await triggerHaptic("success");
       Alert.alert(
-        "Seed Berhasil",
-        `${inserted.length} kostum Chileorent disinkronkan ke Supabase.`
+        "Sinkronisasi Berhasil",
+        `${inserted.length} kostum disinkronkan ke Supabase.`
       );
       await loadAdminData();
     } catch (err: any) {
       await triggerHaptic("error");
-      Alert.alert("Seed Gagal", err?.message || "Error Supabase.");
+      Alert.alert("Sinkronisasi Gagal", err?.message || "Error Supabase.");
     } finally {
       setSeeding(false);
     }
   };
 
-  // KURASI GRADE ALIH FUNGSI (ADMIN WEB admin-dashboard.html)
   const handleCurateRepurposing = async (
     item: RepurposingRecord,
     gradeLabel: string,
     approve: boolean
   ) => {
     try {
-      await updateRepurposingCurator(
+      const updated = await updateRepurposingCurator(
         item.idRepurposing,
         approve ? gradeLabel : "Perlu Revisi Foto/Kelengkapan",
         approve
@@ -381,65 +425,198 @@ export default function AdminDashboardScreen() {
           : "Menunggu Revisi Penjual"
       );
       await triggerHaptic("success");
-      sendLocalNotificationNow({
-        title: approve ? "✅ Kurasi Alih Fungsi Disetujui" : "📝 Revisi Kurasi Dikirim",
-        body: `${item.kodePengajuan} (${item.karakter}) → ${approve ? gradeLabel : "Perlu Revisi"}`,
+
+      const notifTitle = approve
+        ? `✅ Kurasi Disetujui · ${item.kodePengajuan}`
+        : `📝 Revisi Kurasi · ${item.kodePengajuan}`;
+      const notifBody = `${item.karakter} → ${updated.gradeAdmin}`;
+
+      await triggerAutoNotification({
+        eventKey: `rep-upd-${updated.idRepurposing}-${updated.status}-${updated.gradeAdmin}`,
+        title: notifTitle,
+        body: notifBody,
         channelId: NOTIFICATION_CHANNELS.kurasi,
-        data: { route: "/admin", kodePengajuan: item.kodePengajuan },
+        sourceLabel: "Kurasi Admin",
+        showSystemNotification: false,
+        showBanner: false,
+        markAsRead: true,
+        data: {
+          route: "/admin",
+          tab: "kurasi",
+          kodePengajuan: item.kodePengajuan,
+        },
+      });
+
+      notifyPushTokensByRoleAsync({
+        targetRole: "customer",
+        targetUserId: item.userId,
+        title: approve
+          ? `🎉 Alih Fungsi ${item.kodePengajuan} Disetujui!`
+          : `📝 Revisi Alih Fungsi ${item.kodePengajuan}`,
+        body: `${item.karakter} (${item.seri}): ${updated.gradeAdmin}. Ketuk untuk melihat detail.`,
+        channelId: NOTIFICATION_CHANNELS.kurasi,
+        data: {
+          route: "/dashboard",
+          tab: "alih",
+          kodePengajuan: item.kodePengajuan,
+        },
+        excludeToken: registration?.expoPushToken,
       }).catch(() => {});
+
       Alert.alert(
-        approve ? "Kurasi Disetujui" : "Catatan Revisi Dikirim",
-        `${item.kodePengajuan} diperbarui menjadi ${approve ? gradeLabel : "Perlu Revisi"}.`
+        approve ? "Kurasi Disetujui" : "Revisi Dikirim",
+        `${item.kodePengajuan} diperbarui.`
       );
       await loadAdminData();
     } catch (err: any) {
       await triggerHaptic("error");
-      Alert.alert("Gagal Update Kurasi", err?.message || "Error Supabase.");
+      Alert.alert("Gagal Update", err?.message || "Error Supabase.");
     }
   };
 
-  // PELEPASAN DANA ESCROW (ADMIN WEB admin-dashboard.html)
+  const handlePublishToCatalog = async (item: RepurposingRecord) => {
+    try {
+      await publishRepurposingToKostum(item, user?.id);
+      await triggerHaptic("success");
+      await triggerAutoNotification({
+        eventKey: `rep-pub-${item.idRepurposing}-${item.kodePengajuan}`,
+        title: `🌟 Terbit di Katalog · ${item.kodePengajuan}`,
+        body: `${item.karakter} (${item.seri}) kini aktif di katalog sewa.`,
+        channelId: NOTIFICATION_CHANNELS.kurasi,
+        sourceLabel: "Penerbitan Katalog",
+        showSystemNotification: false,
+        showBanner: false,
+        markAsRead: true,
+        data: { route: "/admin", tab: "kostums" },
+      });
+
+      notifyPushTokensByRoleAsync({
+        targetRole: "customer",
+        title: `🌟 Kostum Baru Rilis: ${item.karakter}`,
+        body: `${item.karakter} (${item.seri}) hasil alih fungsi kini siap disewa!`,
+        channelId: NOTIFICATION_CHANNELS.kurasi,
+        data: { route: "/catalog" },
+        excludeToken: registration?.expoPushToken,
+      }).catch(() => {});
+
+      Alert.alert(
+        "Terbit di Katalog",
+        `${item.karakter} (${item.seri}) kini tampil di katalog sewa.`
+      );
+      await loadAdminData();
+    } catch (err: any) {
+      await triggerHaptic("error");
+      Alert.alert("Gagal Menerbitkan", err?.message || "Error Supabase.");
+    }
+  };
+
   const handleReleaseEscrow = async (eItem: EscrowTransaction) => {
     try {
-      await releaseEscrowTransaction(eItem.idEscrow);
+      const updated = await releaseEscrowTransaction(eItem.idEscrow);
       await triggerHaptic("success");
-      sendLocalNotificationNow({
+      await triggerAutoNotification({
+        eventKey: `esc-upd-${updated.idEscrow}-${updated.statusDana}`,
         title: `🛡️ Dana Escrow ${eItem.kodeEscrow} Dilepas`,
-        body: `Dana sebesar ${formatRupiah(eItem.nominalEscrow)} dicairkan ke ${eItem.namaPemilik}.`,
+        body: `${formatRupiah(eItem.nominalEscrow)} dicairkan ke ${eItem.namaPemilik}.`,
         channelId: NOTIFICATION_CHANNELS.transaksi,
-        data: { route: "/admin", kodeEscrow: eItem.kodeEscrow },
+        sourceLabel: "Approval Escrow",
+        showSystemNotification: false,
+        showBanner: false,
+        markAsRead: true,
+        data: { route: "/admin", tab: "escrow", kodeEscrow: eItem.kodeEscrow },
+      });
+
+      notifyPushTokensByRoleAsync({
+        targetRole: "customer",
+        targetUserId: eItem.userId,
+        title: `🛡️ Dana Escrow ${eItem.kodeEscrow} Selesai Dicairkan`,
+        body: `${eItem.jenisAlur} (${formatRupiah(eItem.nominalEscrow)}) telah diproses Admin.`,
+        channelId: NOTIFICATION_CHANNELS.transaksi,
+        data: { route: "/dashboard", tab: "rent", kodeEscrow: eItem.kodeEscrow },
+        excludeToken: registration?.expoPushToken,
       }).catch(() => {});
-      Alert.alert(
-        "Escrow Dilepas",
-        `Dana ${eItem.kodeEscrow} diteruskan ke pemilik & deposit di-refund.`
-      );
+
+      Alert.alert("Escrow Dilepas", `Dana ${eItem.kodeEscrow} dicairkan.`);
       await loadAdminData();
     } catch (err: any) {
       await triggerHaptic("error");
-      Alert.alert("Gagal Update Escrow", err?.message || "Error Supabase.");
+      Alert.alert("Gagal Update", err?.message || "Error Supabase.");
     }
   };
 
-  // INPUT NOMOR RESI PENGIRIMAN (ADMIN WEB dashboard-rental.html)
   const handleSaveResi = async (r: RentalRecord) => {
     const resi = (resiDrafts[r.idRental] ?? "").trim() || generateResiNumber();
     try {
-      await updateRentalTracking(r.idRental, resi);
+      const updated = await updateRentalTracking(r.idRental, resi);
       await triggerHaptic("success");
-      sendLocalNotificationNow({
-        title: `📦 Resi Pengiriman ${r.kodeBooking} Diperbarui`,
+      await triggerAutoNotification({
+        eventKey: `rental-stat-${updated.idRental}-${updated.statusBarang}-${updated.nomorResi}`,
+        title: `📦 Resi ${r.kodeBooking} Diperbarui`,
         body: `${r.namaKostum} dikirim dengan resi ${resi}.`,
         channelId: NOTIFICATION_CHANNELS.transaksi,
-        data: { route: "/admin", kodeBooking: r.kodeBooking, resi },
+        sourceLabel: "Pengiriman Pesanan",
+        showSystemNotification: false,
+        showBanner: false,
+        markAsRead: true,
+        data: { route: "/admin", tab: "escrow", kodeBooking: r.kodeBooking, resi },
+      });
+
+      notifyPushTokensByRoleAsync({
+        targetRole: "customer",
+        targetUserId: r.userId,
+        title: `🚚 Pesanan ${r.kodeBooking} Sedang Dikirim!`,
+        body: `${r.namaKostum} dikirim via ${r.kurir} · Resi: ${resi}.`,
+        channelId: NOTIFICATION_CHANNELS.transaksi,
+        data: {
+          route: "/dashboard",
+          tab: "rent",
+          kodeBooking: r.kodeBooking,
+          resi,
+        },
+        excludeToken: registration?.expoPushToken,
       }).catch(() => {});
-      Alert.alert(
-        "Resi Disimpan",
-        `Nomor resi ${resi} untuk ${r.kodeBooking} tersinkron ke Dashboard Customer.`
-      );
+
+      Alert.alert("Resi Disimpan", `Nomor resi ${resi} tersimpan.`);
       await loadAdminData();
     } catch (err: any) {
       await triggerHaptic("error");
       Alert.alert("Gagal Update Resi", err?.message || "Error Supabase.");
+    }
+  };
+
+  const handleMarkRentalDone = async (r: RentalRecord) => {
+    try {
+      const updated = await updateRentalStatus(
+        r.idRental,
+        "Selesai (Barang Aman)"
+      );
+      await triggerHaptic("success");
+      await triggerAutoNotification({
+        eventKey: `rental-stat-${updated.idRental}-${updated.statusBarang}-${updated.nomorResi}`,
+        title: `✅ Sewa Selesai · ${r.kodeBooking}`,
+        body: `${r.namaKostum} telah diterima kembali dengan aman.`,
+        channelId: NOTIFICATION_CHANNELS.transaksi,
+        sourceLabel: "Penyelesaian Sewa",
+        showSystemNotification: false,
+        showBanner: false,
+        markAsRead: true,
+        data: { route: "/admin", tab: "escrow", kodeBooking: r.kodeBooking },
+      });
+
+      notifyPushTokensByRoleAsync({
+        targetRole: "customer",
+        targetUserId: r.userId,
+        title: `✅ Sewa ${r.kodeBooking} Selesai`,
+        body: `${r.namaKostum} telah dikonfirmasi selesai oleh Admin. Terima kasih telah menyewa di Chileorent!`,
+        channelId: NOTIFICATION_CHANNELS.transaksi,
+        data: { route: "/dashboard", tab: "rent", kodeBooking: r.kodeBooking },
+        excludeToken: registration?.expoPushToken,
+      }).catch(() => {});
+
+      await loadAdminData();
+    } catch (err: any) {
+      await triggerHaptic("error");
+      Alert.alert("Gagal Update Status", err?.message || "Error Supabase.");
     }
   };
 
@@ -459,6 +636,8 @@ export default function AdminDashboardScreen() {
     0
   );
 
+  const cloudOk = cloudStatus?.connected && cloudStatus?.tableReady;
+
   return (
     <SafeAreaView style={adminStyles.safeArea} edges={["bottom"]}>
       <ScrollView
@@ -468,466 +647,474 @@ export default function AdminDashboardScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
       >
-        {/* HEADER ADMIN GELAP (SESUAI admin-dashboard.html) */}
+        {/* HEADER ADMIN BERSIH (SELARAS admin-dashboard.html) */}
         <View style={[adminStyles.headerBanner, { backgroundColor: "#0f172a" }]}>
           <View style={adminStyles.headerTopRow}>
             <View style={adminStyles.adminBadge}>
-              <Text style={adminStyles.adminBadgeText}>
-                👑 ADMIN CONTROL CENTER
-              </Text>
+              <Text style={adminStyles.adminBadgeText}>👑 ADMIN</Text>
             </View>
-            <Text style={{ color: "#94a3b8", fontSize: 11, fontWeight: "700" }}>
-              {hardware.modelName} · {networkInfo?.networkType ?? "..."}
-            </Text>
-          </View>
-          <Text style={adminStyles.headerTitle}>
-            Dashboard Administrator &amp; Kurator
-          </Text>
-          <Text style={adminStyles.headerSubtitle}>
-            {user?.user_metadata?.callsign || user?.email} · Pusat Kendali
-            Database Kostum (Supabase CRUD), Kurasi Grade, &amp; Escrow.
-          </Text>
-
-          <Pressable
-            style={{
-              marginTop: 12,
-              backgroundColor: "#1e293b",
-              borderWidth: 1,
-              borderColor: "#334155",
-              borderRadius: 10,
-              paddingVertical: 9,
-              alignItems: "center",
-            }}
-            onPress={() => {
-              triggerHaptic("light");
-              router.push("/device-access" as any);
-            }}
-          >
-            <Text style={{ color: "#e2e8f0", fontSize: 12, fontWeight: "700" }}>
-              📱 Buka Studio Device Access (Camera QC, GPS, Document, Hardware)
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={{
-              marginTop: 8,
-              backgroundColor: "#312e81",
-              borderWidth: 1,
-              borderColor: "#4f46e5",
-              borderRadius: 10,
-              paddingVertical: 9,
-              alignItems: "center",
-            }}
-            onPress={() => {
-              triggerHaptic("light");
-              router.push("/notifications" as any);
-            }}
-          >
-            <Text style={{ color: "#e0e7ff", fontSize: 12, fontWeight: "700" }}>
-              🔔 Pusat Notifikasi, Token Push &amp; Remote Push (Modul 6)
-            </Text>
-          </Pressable>
-        </View>
-
-        {/* STATUS CLOUD BRIDGE SUPABASE */}
-        {cloudStatus && (
-          <View
-            style={[
-              adminStyles.statusBanner,
-              cloudStatus.connected && cloudStatus.tableReady
-                ? adminStyles.statusBannerOk
-                : adminStyles.statusBannerWarn,
-            ]}
-          >
-            <Text style={adminStyles.statusBannerTitle}>
-              {cloudStatus.connected && cloudStatus.tableReady
-                ? "✅ PostgreSQL Supabase Terhubung (Live)"
-                : "⚠️ Status Koneksi Supabase / Fallback Lokal"}
-            </Text>
-            <Text style={adminStyles.statusBannerText}>
-              {cloudStatus.message} (Sumber:{" "}
-              {dataSource === "supabase" ? "Supabase" : "Fallback Lokal"})
-            </Text>
-            {(!cloudStatus.connected || !cloudStatus.tableReady) && (
-              <Pressable
-                style={{
-                  marginTop: 8,
-                  alignSelf: "flex-start",
-                  backgroundColor: "#92400e",
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                  borderRadius: 6,
-                }}
-                onPress={() => {
-                  triggerHaptic("light");
+            <Pressable
+              onPress={() => {
+                triggerHaptic("light");
+                if (!cloudOk && cloudStatus?.message) {
+                  Alert.alert("Status Database", cloudStatus.message, [
+                    { text: "Muat Ulang", onPress: onRefresh },
+                    { text: "Tutup", style: "cancel" },
+                  ]);
+                } else {
                   onRefresh();
+                }
+              }}
+              style={{
+                backgroundColor: cloudOk
+                  ? "rgba(16, 185, 129, 0.18)"
+                  : "rgba(245, 158, 11, 0.22)",
+                paddingHorizontal: 9,
+                paddingVertical: 4,
+                borderRadius: 999,
+              }}
+            >
+              <Text
+                style={{
+                  color: cloudOk ? "#6ee7b7" : "#fcd34d",
+                  fontSize: 11,
+                  fontWeight: "700",
                 }}
               >
-                <Text style={{ color: "#ffffff", fontSize: 11, fontWeight: "700" }}>
-                  🔄 Cek Ulang Koneksi Supabase
-                </Text>
-              </Pressable>
-            )}
+                {cloudOk ? "● Supabase Live" : "● Fallback (Cek)"}
+              </Text>
+            </Pressable>
           </View>
-        )}
 
-        {/* METRICS PLATFORM (SESUAI admin-dashboard.html) */}
+          <Text style={adminStyles.headerTitle}>Dashboard Administrator</Text>
+          <Text style={adminStyles.headerSubtitle} numberOfLines={1}>
+            {user?.user_metadata?.callsign || user?.email}
+          </Text>
+        </View>
+
+        {/* METRICS */}
         <View style={adminStyles.metricsRow}>
           <View style={adminStyles.metricCard}>
             <Text style={adminStyles.metricValue}>{kostums.length}</Text>
-            <Text style={adminStyles.metricLabel}>Total Kostum</Text>
+            <Text style={adminStyles.metricLabel}>Kostum</Text>
           </View>
           <View style={adminStyles.metricCard}>
             <Text style={[adminStyles.metricValue, { color: "#d97706" }]}>
               {pendingKurasiCount}
             </Text>
-            <Text style={adminStyles.metricLabel}>Antrean Kurasi</Text>
+            <Text style={adminStyles.metricLabel}>Kurasi</Text>
           </View>
           <View style={adminStyles.metricCard}>
-            <Text style={[adminStyles.metricValue, { color: "#059669", fontSize: 14 }]}>
+            <Text
+              style={[
+                adminStyles.metricValue,
+                { color: "#059669", fontSize: 13 },
+              ]}
+            >
               {formatRupiah(totalEscrowAmount)}
             </Text>
-            <Text style={adminStyles.metricLabel}>Dana Escrow</Text>
+            <Text style={adminStyles.metricLabel}>Escrow</Text>
           </View>
         </View>
 
         {/* SUB-TAB NAVIGASI ADMIN */}
-        <View style={{ flexDirection: "row", gap: 6, marginBottom: 14 }}>
+        <View style={{ flexDirection: "row", gap: 8, marginBottom: 14 }}>
           {[
-            { id: "kostums" as AdminTab, label: "🎭 CRUD Kostum" },
-            { id: "kurasi" as AdminTab, label: `✅ Kurasi (${repurposingList.length})` },
-            { id: "escrow" as AdminTab, label: `🛡️ Escrow & Resi` },
-          ].map((t) => (
-            <Pressable
-              key={t.id}
-              onPress={() => {
-                triggerHaptic("light");
-                setActiveTab(t.id);
-              }}
-              style={[
-                adminStyles.optionChip,
-                { flex: 1, alignItems: "center", paddingVertical: 10 },
-                activeTab === t.id && {
-                  backgroundColor: "#0f172a",
-                  borderColor: "#0f172a",
-                },
-              ]}
-            >
-              <Text
+            { id: "kostums" as AdminTab, icon: "🎭", label: "Katalog" },
+            {
+              id: "kurasi" as AdminTab,
+              icon: "✅",
+              label: `Kurasi (${repurposingList.length})`,
+            },
+            { id: "escrow" as AdminTab, icon: "🛡️", label: "Escrow" },
+          ].map((t) => {
+            const active = activeTab === t.id;
+            return (
+              <Pressable
+                key={t.id}
+                onPress={() => {
+                  triggerHaptic("light");
+                  setSelectedTab(t.id);
+                }}
                 style={[
-                  adminStyles.optionChipText,
-                  activeTab === t.id && { color: "#ffffff" },
+                  adminStyles.optionChip,
+                  {
+                    flex: 1,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 5,
+                    paddingHorizontal: 8,
+                    paddingVertical: 9,
+                  },
+                  active && {
+                    backgroundColor: "#0f172a",
+                    borderColor: "#0f172a",
+                  },
                 ]}
               >
-                {t.label}
-              </Text>
-            </Pressable>
-          ))}
+                <Text style={{ fontSize: 12 }}>{t.icon}</Text>
+                <Text
+                  style={[
+                    adminStyles.optionChipText,
+                    active && { color: "#ffffff" },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {t.label}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
 
-        {/* ==================== TAB 1: CRUD KOSTUM SUPABASE ==================== */}
+        {/* ==================== TAB 1: KATALOG & CRUD ==================== */}
         {activeTab === "kostums" && (
           <>
-            <Pressable
-              style={adminStyles.seedBtn}
-              onPress={handleSeedKostums}
-              disabled={seeding}
-            >
-              {seeding ? (
-                <ActivityIndicator color="#ffffff" size="small" />
-              ) : (
-                <Text style={adminStyles.seedBtnText}>
-                  🌱 Sinkronkan / Seed 8 Kostum Web ke Supabase
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+              <Pressable
+                style={[adminStyles.primaryBtn, { flex: 1, marginTop: 0 }]}
+                onPress={() => {
+                  triggerHaptic("light");
+                  if (showForm) {
+                    resetForm();
+                    setShowForm(false);
+                  } else {
+                    resetForm();
+                    setShowForm(true);
+                  }
+                }}
+              >
+                <Text style={adminStyles.primaryBtnText}>
+                  {showForm ? "✕ Tutup Form" : "+ Tambah Kostum"}
                 </Text>
-              )}
-            </Pressable>
-
-            <View style={adminStyles.formCard}>
-              <Text style={adminStyles.sectionHeading}>
-                {editingId !== null
-                  ? `✏️ Edit Kostum #${editingId} (Update Supabase)`
-                  : "➕ Tambah Kostum Baru (Create Supabase)"}
-              </Text>
-
-              <View style={adminStyles.fieldGroup}>
-                <Text style={adminStyles.fieldLabel}>NAMA KOSTUM</Text>
-                <TextInput
-                  style={adminStyles.textInput}
-                  placeholder="Contoh: Nahida - Genshin Impact Sumeru"
-                  placeholderTextColor="#94a3b8"
-                  value={namaKostum}
-                  onChangeText={setNamaKostum}
-                />
-              </View>
-
-              <View style={adminStyles.fieldGroup}>
-                <Text style={adminStyles.fieldLabel}>HARGA SEWA / 3 HARI (RP)</Text>
-                <TextInput
-                  style={adminStyles.textInput}
-                  placeholder="150000"
-                  placeholderTextColor="#94a3b8"
-                  value={hargaSewa}
-                  onChangeText={setHargaSewa}
-                  keyboardType="numeric"
-                />
-              </View>
-
-              <View style={adminStyles.fieldGroup}>
-                <Text style={adminStyles.fieldLabel}>DESKRIPSI &amp; KELENGKAPAN</Text>
-                <TextInput
-                  style={[adminStyles.textInput, adminStyles.textArea]}
-                  placeholder="Deskripsikan detail wig, props, sepatu, atau kondisi minus..."
-                  placeholderTextColor="#94a3b8"
-                  value={deskripsi}
-                  onChangeText={setDeskripsi}
-                  multiline
-                />
-              </View>
-
-              {/* SERI */}
-              <View style={adminStyles.fieldGroup}>
-                <Text style={adminStyles.fieldLabel}>SERI</Text>
-                <View style={adminStyles.chipWrap}>
-                  {seris.map((s) => (
-                    <Pressable
-                      key={s.idSeri}
-                      style={[
-                        adminStyles.optionChip,
-                        idSeri === s.idSeri && adminStyles.optionChipActive,
-                      ]}
-                      onPress={() => setIdSeri(s.idSeri)}
-                    >
-                      <Text
-                        style={[
-                          adminStyles.optionChipText,
-                          idSeri === s.idSeri && adminStyles.optionChipTextActive,
-                        ]}
-                      >
-                        {s.namaSeri}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
-
-              {/* KATEGORI */}
-              <View style={adminStyles.fieldGroup}>
-                <Text style={adminStyles.fieldLabel}>KATEGORI</Text>
-                <View style={adminStyles.chipWrap}>
-                  {kategoris.map((k) => (
-                    <Pressable
-                      key={k.idKategori}
-                      style={[
-                        adminStyles.optionChip,
-                        idKategori === k.idKategori && adminStyles.optionChipActive,
-                      ]}
-                      onPress={() => setIdKategori(k.idKategori)}
-                    >
-                      <Text
-                        style={[
-                          adminStyles.optionChipText,
-                          idKategori === k.idKategori &&
-                            adminStyles.optionChipTextActive,
-                        ]}
-                      >
-                        {k.namaKategori}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
-
-              {/* UKURAN */}
-              <View style={adminStyles.fieldGroup}>
-                <Text style={adminStyles.fieldLabel}>UKURAN</Text>
-                <View style={adminStyles.chipWrap}>
-                  {ukurans.map((u) => (
-                    <Pressable
-                      key={u.idUkuran}
-                      style={[
-                        adminStyles.optionChip,
-                        idUkuran === u.idUkuran && adminStyles.optionChipActive,
-                      ]}
-                      onPress={() => setIdUkuran(u.idUkuran)}
-                    >
-                      <Text
-                        style={[
-                          adminStyles.optionChipText,
-                          idUkuran === u.idUkuran &&
-                            adminStyles.optionChipTextActive,
-                        ]}
-                      >
-                        {u.namaUkuran}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
-
-              {/* GRADE */}
-              <View style={adminStyles.fieldGroup}>
-                <Text style={adminStyles.fieldLabel}>GRADE FISIK</Text>
-                <View style={adminStyles.chipWrap}>
-                  {grades.map((g) => (
-                    <Pressable
-                      key={g.idGrade}
-                      style={[
-                        adminStyles.optionChip,
-                        idGrade === g.idGrade && adminStyles.optionChipActive,
-                      ]}
-                      onPress={() => setIdGrade(g.idGrade)}
-                    >
-                      <Text
-                        style={[
-                          adminStyles.optionChipText,
-                          idGrade === g.idGrade && adminStyles.optionChipTextActive,
-                        ]}
-                      >
-                        {g.namaGrade}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
-
-              {/* PEMILIK */}
-              <View style={adminStyles.fieldGroup}>
-                <Text style={adminStyles.fieldLabel}>PEMILIK / MITRA</Text>
-                <View style={adminStyles.chipWrap}>
-                  {pemiliks.map((p) => (
-                    <Pressable
-                      key={p.idPemilik}
-                      style={[
-                        adminStyles.optionChip,
-                        idPemilik === p.idPemilik && adminStyles.optionChipActive,
-                      ]}
-                      onPress={() => setIdPemilik(p.idPemilik)}
-                    >
-                      <Text
-                        style={[
-                          adminStyles.optionChipText,
-                          idPemilik === p.idPemilik &&
-                            adminStyles.optionChipTextActive,
-                        ]}
-                      >
-                        {p.namaPemilik}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
-
-              {/* STATUS */}
-              <View style={adminStyles.fieldGroup}>
-                <Text style={adminStyles.fieldLabel}>STATUS KOSTUM</Text>
-                <View style={adminStyles.chipWrap}>
-                  {STATUS_OPTIONS.map((st) => (
-                    <Pressable
-                      key={st.value}
-                      style={[
-                        adminStyles.optionChip,
-                        status === st.value && adminStyles.optionChipActive,
-                      ]}
-                      onPress={() => setStatus(st.value)}
-                    >
-                      <Text
-                        style={[
-                          adminStyles.optionChipText,
-                          status === st.value && adminStyles.optionChipTextActive,
-                        ]}
-                      >
-                        {st.label}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
-
-              {/* DEVICE ACCESS ATTACH */}
-              <Text style={adminStyles.fieldLabel}>
-                LAMPIRAN DEVICE ACCESS (GPS COD / DOKUMEN / KAMERA QC)
-              </Text>
-              <View style={adminStyles.deviceAttachRow}>
-                <Pressable
-                  style={adminStyles.deviceAttachBtn}
-                  onPress={handleAttachGps}
-                  disabled={locatingGps}
-                >
-                  <Text style={adminStyles.deviceAttachBtnText}>
-                    {locatingGps ? "GPS..." : "📍 Ambil GPS COD"}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  style={adminStyles.deviceAttachBtn}
-                  onPress={handleAttachDocument}
-                >
-                  <Text style={adminStyles.deviceAttachBtnText}>
-                    📄 Pilih Dokumen
-                  </Text>
-                </Pressable>
-                <Pressable
-                  style={adminStyles.deviceAttachBtn}
-                  onPress={() => router.push("/device-access?tab=camera" as any)}
-                >
-                  <Text style={adminStyles.deviceAttachBtnText}>
-                    📷 Kamera QC
-                  </Text>
-                </Pressable>
-              </View>
-
-              <View style={adminStyles.fieldGroup}>
-                <Text style={adminStyles.fieldLabel}>LOKASI PICKUP / COD</Text>
-                <TextInput
-                  style={adminStyles.textInput}
-                  placeholder="Terisi otomatis dari GPS atau ketik manual"
-                  placeholderTextColor="#94a3b8"
-                  value={lokasiPickup}
-                  onChangeText={setLokasiPickup}
-                />
-              </View>
-
-              <View style={adminStyles.fieldGroup}>
-                <Text style={adminStyles.fieldLabel}>DOKUMEN KURASI / NOTA</Text>
-                <TextInput
-                  style={adminStyles.textInput}
-                  placeholder="Nama dokumen kurasi / nota"
-                  placeholderTextColor="#94a3b8"
-                  value={dokumenKurasi}
-                  onChangeText={setDokumenKurasi}
-                />
-              </View>
+              </Pressable>
 
               <Pressable
-                style={[adminStyles.primaryBtn, submitting && { opacity: 0.65 }]}
-                onPress={handleSaveKostum}
-                disabled={submitting}
+                style={{
+                  backgroundColor: "#059669",
+                  borderRadius: 10,
+                  paddingHorizontal: 14,
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
+                onPress={handleSeedKostums}
+                disabled={seeding}
               >
-                {submitting ? (
+                {seeding ? (
                   <ActivityIndicator color="#ffffff" size="small" />
                 ) : (
-                  <Text style={adminStyles.primaryBtnText}>
-                    {editingId !== null
-                      ? "💾 Simpan Perubahan ke Supabase"
-                      : "➕ Simpan Kostum Baru ke Supabase"}
+                  <Text
+                    style={{
+                      color: "#ffffff",
+                      fontSize: 12,
+                      fontWeight: "700",
+                    }}
+                  >
+                    Sync 8 Seed
                   </Text>
                 )}
               </Pressable>
-
-              {editingId !== null && (
-                <Pressable style={adminStyles.secondaryBtn} onPress={resetForm}>
-                  <Text style={adminStyles.secondaryBtnText}>
-                    Batal Edit &amp; Buat Baru
-                  </Text>
-                </Pressable>
-              )}
             </View>
+
+            {showForm && (
+              <View style={adminStyles.formCard}>
+                <Text style={adminStyles.sectionHeading}>
+                  {editingId !== null
+                    ? `Edit Kostum #${editingId}`
+                    : "Tambah Kostum Baru"}
+                </Text>
+
+                <View style={adminStyles.fieldGroup}>
+                  <Text style={adminStyles.fieldLabel}>NAMA KOSTUM</Text>
+                  <TextInput
+                    style={adminStyles.textInput}
+                    placeholder="Contoh: Nahida - Genshin Impact"
+                    placeholderTextColor="#94a3b8"
+                    value={namaKostum}
+                    onChangeText={setNamaKostum}
+                  />
+                </View>
+
+                <View style={adminStyles.fieldGroup}>
+                  <Text style={adminStyles.fieldLabel}>
+                    HARGA SEWA / 3 HARI (RP)
+                  </Text>
+                  <TextInput
+                    style={adminStyles.textInput}
+                    placeholder="150000"
+                    placeholderTextColor="#94a3b8"
+                    value={hargaSewa}
+                    onChangeText={setHargaSewa}
+                    keyboardType="numeric"
+                  />
+                </View>
+
+                <View style={adminStyles.fieldGroup}>
+                  <Text style={adminStyles.fieldLabel}>
+                    DESKRIPSI &amp; KELENGKAPAN
+                  </Text>
+                  <TextInput
+                    style={[adminStyles.textInput, adminStyles.textArea]}
+                    placeholder="Detail wig, props, sepatu..."
+                    placeholderTextColor="#94a3b8"
+                    value={deskripsi}
+                    onChangeText={setDeskripsi}
+                    multiline
+                  />
+                </View>
+
+                <View style={adminStyles.fieldGroup}>
+                  <Text style={adminStyles.fieldLabel}>SERI</Text>
+                  <View style={adminStyles.chipWrap}>
+                    {seris.map((s) => (
+                      <Pressable
+                        key={s.idSeri}
+                        style={[
+                          adminStyles.optionChip,
+                          idSeri === s.idSeri && adminStyles.optionChipActive,
+                        ]}
+                        onPress={() => setIdSeri(s.idSeri)}
+                      >
+                        <Text
+                          style={[
+                            adminStyles.optionChipText,
+                            idSeri === s.idSeri &&
+                              adminStyles.optionChipTextActive,
+                          ]}
+                        >
+                          {s.namaSeri}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+
+                <View style={adminStyles.fieldGroup}>
+                  <Text style={adminStyles.fieldLabel}>KATEGORI</Text>
+                  <View style={adminStyles.chipWrap}>
+                    {kategoris.map((k) => (
+                      <Pressable
+                        key={k.idKategori}
+                        style={[
+                          adminStyles.optionChip,
+                          idKategori === k.idKategori &&
+                            adminStyles.optionChipActive,
+                        ]}
+                        onPress={() => setIdKategori(k.idKategori)}
+                      >
+                        <Text
+                          style={[
+                            adminStyles.optionChipText,
+                            idKategori === k.idKategori &&
+                              adminStyles.optionChipTextActive,
+                          ]}
+                        >
+                          {k.namaKategori}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+
+                <View style={adminStyles.fieldGroup}>
+                  <Text style={adminStyles.fieldLabel}>UKURAN</Text>
+                  <View style={adminStyles.chipWrap}>
+                    {ukurans.map((u) => (
+                      <Pressable
+                        key={u.idUkuran}
+                        style={[
+                          adminStyles.optionChip,
+                          idUkuran === u.idUkuran &&
+                            adminStyles.optionChipActive,
+                        ]}
+                        onPress={() => setIdUkuran(u.idUkuran)}
+                      >
+                        <Text
+                          style={[
+                            adminStyles.optionChipText,
+                            idUkuran === u.idUkuran &&
+                              adminStyles.optionChipTextActive,
+                          ]}
+                        >
+                          {u.namaUkuran}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+
+                <View style={adminStyles.fieldGroup}>
+                  <Text style={adminStyles.fieldLabel}>GRADE FISIK</Text>
+                  <View style={adminStyles.chipWrap}>
+                    {grades.map((g) => (
+                      <Pressable
+                        key={g.idGrade}
+                        style={[
+                          adminStyles.optionChip,
+                          idGrade === g.idGrade && adminStyles.optionChipActive,
+                        ]}
+                        onPress={() => setIdGrade(g.idGrade)}
+                      >
+                        <Text
+                          style={[
+                            adminStyles.optionChipText,
+                            idGrade === g.idGrade &&
+                              adminStyles.optionChipTextActive,
+                          ]}
+                        >
+                          {g.namaGrade}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+
+                <View style={adminStyles.fieldGroup}>
+                  <Text style={adminStyles.fieldLabel}>PEMILIK</Text>
+                  <View style={adminStyles.chipWrap}>
+                    {pemiliks.map((p) => (
+                      <Pressable
+                        key={p.idPemilik}
+                        style={[
+                          adminStyles.optionChip,
+                          idPemilik === p.idPemilik &&
+                            adminStyles.optionChipActive,
+                        ]}
+                        onPress={() => setIdPemilik(p.idPemilik)}
+                      >
+                        <Text
+                          style={[
+                            adminStyles.optionChipText,
+                            idPemilik === p.idPemilik &&
+                              adminStyles.optionChipTextActive,
+                          ]}
+                        >
+                          {p.namaPemilik}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+
+                <View style={adminStyles.fieldGroup}>
+                  <Text style={adminStyles.fieldLabel}>STATUS</Text>
+                  <View style={adminStyles.chipWrap}>
+                    {STATUS_OPTIONS.map((st) => (
+                      <Pressable
+                        key={st.value}
+                        style={[
+                          adminStyles.optionChip,
+                          status === st.value && adminStyles.optionChipActive,
+                        ]}
+                        onPress={() => setStatus(st.value)}
+                      >
+                        <Text
+                          style={[
+                            adminStyles.optionChipText,
+                            status === st.value &&
+                              adminStyles.optionChipTextActive,
+                          ]}
+                        >
+                          {st.label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+
+                <Text style={adminStyles.fieldLabel}>LAMPIRAN COD &amp; KURASI</Text>
+                <View style={adminStyles.deviceAttachRow}>
+                  <Pressable
+                    style={adminStyles.deviceAttachBtn}
+                    onPress={handleAttachGps}
+                    disabled={locatingGps}
+                  >
+                    <Text style={adminStyles.deviceAttachBtnText}>
+                      {locatingGps ? "GPS..." : "📍 GPS"}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={adminStyles.deviceAttachBtn}
+                    onPress={handleAttachDocument}
+                  >
+                    <Text style={adminStyles.deviceAttachBtnText}>
+                      📄 Dokumen
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={adminStyles.deviceAttachBtn}
+                    onPress={() =>
+                      router.push("/device-access?tab=camera" as any)
+                    }
+                  >
+                    <Text style={adminStyles.deviceAttachBtnText}>
+                      📷 Kamera
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <View style={adminStyles.fieldGroup}>
+                  <Text style={adminStyles.fieldLabel}>LOKASI COD</Text>
+                  <TextInput
+                    style={adminStyles.textInput}
+                    placeholder="Isi dari GPS atau ketik manual"
+                    placeholderTextColor="#94a3b8"
+                    value={lokasiPickup}
+                    onChangeText={setLokasiPickup}
+                  />
+                </View>
+
+                <View style={adminStyles.fieldGroup}>
+                  <Text style={adminStyles.fieldLabel}>DOKUMEN KURASI</Text>
+                  <TextInput
+                    style={adminStyles.textInput}
+                    placeholder="Nota kurasi / berkas"
+                    placeholderTextColor="#94a3b8"
+                    value={dokumenKurasi}
+                    onChangeText={setDokumenKurasi}
+                  />
+                </View>
+
+                <Pressable
+                  style={[
+                    adminStyles.primaryBtn,
+                    submitting && { opacity: 0.65 },
+                  ]}
+                  onPress={handleSaveKostum}
+                  disabled={submitting}
+                >
+                  {submitting ? (
+                    <ActivityIndicator color="#ffffff" size="small" />
+                  ) : (
+                    <Text style={adminStyles.primaryBtnText}>
+                      {editingId !== null ? "Simpan Perubahan" : "Simpan Kostum"}
+                    </Text>
+                  )}
+                </Pressable>
+
+                {editingId !== null && (
+                  <Pressable
+                    style={adminStyles.secondaryBtn}
+                    onPress={() => {
+                      resetForm();
+                      setShowForm(false);
+                    }}
+                  >
+                    <Text style={adminStyles.secondaryBtnText}>Batal Edit</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
 
             <View style={adminStyles.listHeaderRow}>
               <Text style={adminStyles.sectionHeading}>
-                📦 Daftar Kostum ({filteredKostums.length})
+                Inventaris ({filteredKostums.length})
               </Text>
               <Pressable onPress={loadAdminData}>
-                <Text style={{ color: "#4f46e5", fontWeight: "700", fontSize: 13 }}>
+                <Text
+                  style={{ color: "#4f46e5", fontWeight: "700", fontSize: 12 }}
+                >
                   🔄 Muat Ulang
                 </Text>
               </Pressable>
@@ -938,7 +1125,7 @@ export default function AdminDashboardScreen() {
                 adminStyles.textInput,
                 { marginBottom: 12, backgroundColor: "#fff" },
               ]}
-              placeholder="Cari nama kostum, seri, atau lokasi..."
+              placeholder="Cari kostum, seri, atau lokasi..."
               placeholderTextColor="#94a3b8"
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -981,11 +1168,11 @@ export default function AdminDashboardScreen() {
                     {getGrade(item.idGrade)}
                   </Text>
                   <Text style={adminStyles.itemMeta}>
-                    Pemilik: {item.pemilik || getPemilik(item.idPemilik)}
+                    {item.pemilik || getPemilik(item.idPemilik)}
                   </Text>
                   {item.lokasiPickup ? (
                     <Text style={adminStyles.itemMeta}>
-                      📍 COD: {item.lokasiPickup}
+                      📍 {item.lokasiPickup}
                     </Text>
                   ) : null}
                   <Text style={adminStyles.itemPrice}>
@@ -997,21 +1184,19 @@ export default function AdminDashboardScreen() {
                       style={adminStyles.actionBtnEdit}
                       onPress={() => handleStartEdit(item)}
                     >
-                      <Text style={adminStyles.actionBtnEditText}>✏️ Edit</Text>
+                      <Text style={adminStyles.actionBtnEditText}>Edit</Text>
                     </Pressable>
                     <Pressable
                       style={adminStyles.actionBtnCopy}
                       onPress={() => handleCopyKostum(item)}
                     >
-                      <Text style={adminStyles.actionBtnCopyText}>📋 Salin</Text>
+                      <Text style={adminStyles.actionBtnCopyText}>Salin</Text>
                     </Pressable>
                     <Pressable
                       style={adminStyles.actionBtnDelete}
                       onPress={() => handleConfirmDelete(item)}
                     >
-                      <Text style={adminStyles.actionBtnDeleteText}>
-                        🗑️ Hapus
-                      </Text>
+                      <Text style={adminStyles.actionBtnDeleteText}>Hapus</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -1020,11 +1205,11 @@ export default function AdminDashboardScreen() {
           </>
         )}
 
-        {/* ==================== TAB 2: ANTREAN KURASI ALIH FUNGSI ==================== */}
+        {/* ==================== TAB 2: KURASI ALIH FUNGSI ==================== */}
         {activeTab === "kurasi" && (
           <View>
             <Text style={adminStyles.sectionHeading}>
-              ✅ Antrean Verifikasi &amp; Kurasi Alih Fungsi
+              Antrean Kurasi Alih Fungsi
             </Text>
             {repurposingList.map((item) => (
               <View key={item.idRepurposing} style={adminStyles.itemCard}>
@@ -1058,14 +1243,11 @@ export default function AdminDashboardScreen() {
                 </View>
 
                 <Text style={adminStyles.itemMeta}>
-                  Pemilik: {item.namaPemilik} ({item.kategoriPemilik})
+                  {item.namaPemilik} · {item.seri} · Size {item.ukuran}
                 </Text>
                 <Text style={adminStyles.itemMeta}>
-                  Seri: {item.seri} · Size {item.ukuran} · {item.labelSkema}
-                </Text>
-                <Text style={adminStyles.itemMeta}>
-                  Harga: {formatRupiah(item.hargaAwal)} (Nego{" "}
-                  {item.toleransiNego}% → Min {formatRupiah(item.hargaTerendah)})
+                  {item.labelSkema} · {formatRupiah(item.hargaAwal)} (Nego{" "}
+                  {item.toleransiNego}%)
                 </Text>
                 <Text
                   style={[
@@ -1073,8 +1255,14 @@ export default function AdminDashboardScreen() {
                     { fontWeight: "700", color: "#4338ca" },
                   ]}
                 >
-                  Grade Kurasi Saat Ini: {item.gradeAdmin}
+                  Kurasi: {item.gradeAdmin}
                 </Text>
+                {(item.namaBank || item.noRekening) ? (
+                  <Text style={adminStyles.itemMeta}>
+                    🏦 Rekening: {item.namaBank || "-"} ·{" "}
+                    {item.noRekening || "-"}
+                  </Text>
+                ) : null}
 
                 <View style={adminStyles.itemActionRow}>
                   <Pressable
@@ -1083,9 +1271,7 @@ export default function AdminDashboardScreen() {
                       handleCurateRepurposing(item, "Grade A (95%)", true)
                     }
                   >
-                    <Text style={adminStyles.actionBtnEditText}>
-                      ✓ Setujui Grade A
-                    </Text>
+                    <Text style={adminStyles.actionBtnEditText}>Grade A</Text>
                   </Pressable>
                   <Pressable
                     style={adminStyles.actionBtnCopy}
@@ -1102,16 +1288,27 @@ export default function AdminDashboardScreen() {
                     <Text style={adminStyles.actionBtnDeleteText}>Revisi</Text>
                   </Pressable>
                 </View>
+
+                {item.status.includes("Disetujui") && (
+                  <Pressable
+                    style={[adminStyles.secondaryBtn, { marginTop: 8 }]}
+                    onPress={() => handlePublishToCatalog(item)}
+                  >
+                    <Text style={adminStyles.secondaryBtnText}>
+                      + Terbitkan ke Katalog Sewa
+                    </Text>
+                  </Pressable>
+                )}
               </View>
             ))}
           </View>
         )}
 
-        {/* ==================== TAB 3: PENGAWASAN ESCROW & RESI ==================== */}
+        {/* ==================== TAB 3: ESCROW & RESI ==================== */}
         {activeTab === "escrow" && (
           <View>
             <Text style={adminStyles.sectionHeading}>
-              🛡️ Pengawasan Rekening Bersama Escrow
+              Rekening Bersama Escrow
             </Text>
             {escrowList.map((e) => (
               <View key={e.idEscrow} style={adminStyles.itemCard}>
@@ -1144,13 +1341,13 @@ export default function AdminDashboardScreen() {
                   </View>
                 </View>
                 <Text style={adminStyles.itemMeta}>
-                  Perental: {e.namaPerental} → Pemilik: {e.namaPemilik}
+                  {e.namaPerental} → {e.namaPemilik}
                 </Text>
                 <Text style={adminStyles.itemMeta}>
                   Kondisi: {e.kondisiBarang}
                 </Text>
                 <Text style={adminStyles.itemPrice}>
-                  {formatRupiah(e.nominalEscrow)} (Deposit:{" "}
+                  {formatRupiah(e.nominalEscrow)} (Deposit{" "}
                   {formatRupiah(e.nominalDeposit)})
                 </Text>
 
@@ -1160,7 +1357,7 @@ export default function AdminDashboardScreen() {
                     onPress={() => handleReleaseEscrow(e)}
                   >
                     <Text style={adminStyles.primaryBtnText}>
-                      ✓ Lepaskan Dana &amp; Refund Deposit
+                      Lepaskan Dana &amp; Refund
                     </Text>
                   </Pressable>
                 )}
@@ -1168,7 +1365,7 @@ export default function AdminDashboardScreen() {
             ))}
 
             <Text style={[adminStyles.sectionHeading, { marginTop: 12 }]}>
-              🚚 Jadwal Sewa &amp; Input Nomor Resi
+              Jadwal Sewa &amp; Resi
             </Text>
             {rentalsList.map((r) => (
               <View key={r.idRental} style={adminStyles.itemCard}>
@@ -1176,29 +1373,52 @@ export default function AdminDashboardScreen() {
                   {r.kodeBooking} · {r.namaKostum}
                 </Text>
                 <Text style={adminStyles.itemMeta}>
-                  Penyewa: {r.namaPenyewa} · {r.tanggalMulai} s/d{" "}
-                  {r.tanggalSelesai}
+                  {r.namaPenyewa} · {r.tanggalMulai} s/d {r.tanggalSelesai}
                 </Text>
                 <Text style={adminStyles.itemMeta}>
-                  Status: {r.statusBarang} · Resi: {r.nomorResi}
+                  {r.statusBarang} · Resi: {r.nomorResi}
                 </Text>
+                {r.buktiPembayaranUri ? (
+                  <Text style={[adminStyles.itemMeta, { color: "#047857", fontWeight: "700" }]}>
+                    📎 Bukti Bayar: {r.buktiPembayaranNama || "Terlampir"}
+                  </Text>
+                ) : null}
                 <TextInput
-                  style={[adminStyles.textInput, { marginTop: 8, marginBottom: 8 }]}
-                  placeholder="Masukkan nomor resi baru (cth: JNE-88991122)"
+                  style={[
+                    adminStyles.textInput,
+                    { marginTop: 8, marginBottom: 8 },
+                  ]}
+                  placeholder="Nomor resi (cth: JNE-88991122)"
                   placeholderTextColor="#94a3b8"
                   value={resiDrafts[r.idRental] ?? ""}
                   onChangeText={(txt) =>
                     setResiDrafts((prev) => ({ ...prev, [r.idRental]: txt }))
                   }
                 />
-                <Pressable
-                  style={adminStyles.secondaryBtn}
-                  onPress={() => handleSaveResi(r)}
-                >
-                  <Text style={adminStyles.secondaryBtnText}>
-                    💾 Simpan &amp; Sinkronkan Resi ke Customer
-                  </Text>
-                </Pressable>
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <Pressable
+                    style={[
+                      adminStyles.secondaryBtn,
+                      { flex: 1, marginTop: 0 },
+                    ]}
+                    onPress={() => handleSaveResi(r)}
+                  >
+                    <Text style={adminStyles.secondaryBtnText}>Simpan Resi</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[
+                      adminStyles.actionBtnEdit,
+                      {
+                        paddingHorizontal: 14,
+                        justifyContent: "center",
+                        alignItems: "center",
+                      },
+                    ]}
+                    onPress={() => handleMarkRentalDone(r)}
+                  >
+                    <Text style={adminStyles.actionBtnEditText}>✓ Selesai</Text>
+                  </Pressable>
+                </View>
               </View>
             ))}
           </View>

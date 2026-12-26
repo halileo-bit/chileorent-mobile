@@ -22,13 +22,14 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import { useAuth } from "@/context";
+import { useAuth, useNotifications } from "@/context";
 import { formatRupiah } from "@/functions";
 import {
   createRepurposingSubmission,
   fetchCurrentPickupLocation,
   generateRepurposingCode,
   NOTIFICATION_CHANNELS,
+  notifyPushTokensByRoleAsync,
   pickCuratedDocument,
   scheduleNotificationInSeconds,
   triggerHaptic,
@@ -37,9 +38,24 @@ import type { RepurposingScheme } from "@/types";
 
 const NEGO_PRESETS = [0, 2, 4, 6, 8];
 const SIZES = ["S", "M", "L", "XL", "Custom"];
+const BANK_PRESETS = [
+  "BCA",
+  "BRI",
+  "Mandiri",
+  "BNI",
+  "SeaBank",
+  "Jago",
+  "Jago Syariah",
+  "Blu",
+  "GoPay",
+  "ShopeePay",
+  "DANA",
+  "OVO",
+];
 
 export default function AlihFungsiScreen() {
   const { user } = useAuth();
+  const { registration, triggerAutoNotification } = useNotifications();
 
   const defaultOwner =
     user?.user_metadata?.callsign ||
@@ -60,6 +76,8 @@ export default function AlihFungsiScreen() {
   const [catatanMinus, setCatatanMinus] = useState("");
   const [hargaAwalStr, setHargaAwalStr] = useState("500000");
   const [toleransiNego, setToleransiNego] = useState<number>(8);
+  const [namaBank, setNamaBank] = useState("");
+  const [noRekening, setNoRekening] = useState("");
 
   // SIMULASI TAWARAN PEMBELI (SESUAI BAGIAN 5 WEB)
   const [mockBidStr, setMockBidStr] = useState("470000");
@@ -161,6 +179,15 @@ export default function AlihFungsiScreen() {
       return;
     }
 
+    if (!namaBank.trim() || !noRekening.trim()) {
+      await triggerHaptic("warning");
+      Alert.alert(
+        "Rekening Belum Lengkap",
+        "Silakan isi nama bank / e-wallet beserta nomor rekening untuk pencairan dana."
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
       const kodePengajuan = generateRepurposingCode();
@@ -169,7 +196,7 @@ export default function AlihFungsiScreen() {
           ? "Titip Sewa (Bagi Hasil 70:30)"
           : "Akuisisi Langsung oleh Chileorent";
 
-      await createRepurposingSubmission(
+      const createdSubmission = await createRepurposingSubmission(
         {
           kodePengajuan,
           namaPemilik: `${namaPemilik.trim()} (${kotaDomisili.trim()})`,
@@ -189,11 +216,29 @@ export default function AlihFungsiScreen() {
           catatanMinus: catatanMinus.trim(),
           lokasiPickup: lokasiPickup.trim() || kotaDomisili.trim(),
           dokumenKyc: dokumenKyc.trim() || null,
+          namaBank: namaBank.trim(),
+          noRekening: noRekening.trim(),
         },
         user?.id
       );
 
       await triggerHaptic("success");
+      await triggerAutoNotification({
+        eventKey: `cust-alih-${createdSubmission.idRepurposing}`,
+        title: `🔄 Pengajuan Alih Fungsi · ${kodePengajuan}`,
+        body: `${karakter.trim()} (${labelSkema}) masuk antrean Kurasi Admin.`,
+        channelId: NOTIFICATION_CHANNELS.kurasi,
+        sourceLabel: "Pengajuan Alih Fungsi",
+        showSystemNotification: false,
+        showBanner: false,
+        markAsRead: false,
+        data: {
+          route: "/dashboard",
+          tab: "alih",
+          kodePengajuan,
+        },
+      });
+
       scheduleNotificationInSeconds({
         title: `🔄 Pengajuan Alih Fungsi ${kodePengajuan}`,
         body: `${karakter.trim()} (${labelSkema}) sedang dalam proses Kurasi Admin.`,
@@ -206,9 +251,22 @@ export default function AlihFungsiScreen() {
         },
       }).catch(() => {});
 
+      notifyPushTokensByRoleAsync({
+        targetRole: "admin",
+        title: `🔄 Pengajuan Kurasi Baru · ${kodePengajuan}`,
+        body: `${karakter.trim()} (${seri.trim()}) dari ${namaPemilik.trim()} menunggu verifikasi.`,
+        channelId: NOTIFICATION_CHANNELS.kurasi,
+        data: {
+          route: "/admin",
+          tab: "kurasi",
+          kodePengajuan,
+        },
+        excludeToken: registration?.expoPushToken,
+      }).catch(() => {});
+
       Alert.alert(
         "✅ Pengajuan Alih Fungsi Terkirim!",
-        `ID: ${kodePengajuan}\nKarakter: ${karakter}\nSkema: ${labelSkema}\nBatas Nego: ${toleransiNego}% (Min ${formatRupiah(hargaTerendah)})\n\nPengajuan masuk ke Antrean Kurasi Admin & notifikasi pengingat dijadwalkan.`,
+        `ID: ${kodePengajuan}\nKarakter: ${karakter}\nSkema: ${labelSkema}\nBatas Nego: ${toleransiNego}% (Min ${formatRupiah(hargaTerendah)})\nRekening: ${namaBank.trim()} · ${noRekening.trim()}\n\nPengajuan masuk ke Antrean Kurasi Admin.`,
         [
           {
             text: "Lihat Dashboard Saya",
@@ -485,10 +543,56 @@ export default function AlihFungsiScreen() {
           </View>
         </View>
 
-        {/* LAMPIRAN DEVICE ACCESS (MODUL 5) */}
+        {/* REKENING PENCAIRAN DANA */}
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>
-            4. Verifikasi Lokasi &amp; Dokumen (Device Access)
+            4. Rekening Pencairan Dana
+          </Text>
+          <Text style={styles.label}>PILIH CEPAT / NAMA BANK &amp; E-WALLET</Text>
+          <View style={[styles.chipRow, { marginBottom: 8 }]}>
+            {BANK_PRESETS.map((bank) => (
+              <Pressable
+                key={bank}
+                style={[styles.chip, namaBank === bank && styles.chipActive]}
+                onPress={() => {
+                  triggerHaptic("light");
+                  setNamaBank(bank);
+                }}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    namaBank === bank && styles.chipTextActive,
+                  ]}
+                >
+                  {bank}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <TextInput
+            style={styles.input}
+            placeholder="Contoh: BCA / BRI / Mandiri / BNI / GoPay"
+            placeholderTextColor="#94a3b8"
+            value={namaBank}
+            onChangeText={setNamaBank}
+          />
+
+          <Text style={styles.label}>NOMOR REKENING / NO. E-WALLET</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Contoh: 1234567890"
+            placeholderTextColor="#94a3b8"
+            keyboardType="number-pad"
+            value={noRekening}
+            onChangeText={setNoRekening}
+          />
+        </View>
+
+        {/* LAMPIRAN VERIFIKASI COD & KYC */}
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>
+            5. Lokasi COD &amp; Dokumen KYC
           </Text>
           <View style={styles.deviceRow}>
             <Pressable
@@ -497,7 +601,7 @@ export default function AlihFungsiScreen() {
               disabled={locating}
             >
               <Text style={styles.deviceBtnText}>
-                {locating ? "GPS..." : "📍 Lokasi Pickup"}
+                {locating ? "GPS..." : "📍 Lokasi COD"}
               </Text>
             </Pressable>
             <Pressable style={styles.deviceBtn} onPress={handleAttachKyc}>
@@ -527,9 +631,7 @@ export default function AlihFungsiScreen() {
           {submitting ? (
             <ActivityIndicator color="#ffffff" size="small" />
           ) : (
-            <Text style={styles.submitBtnText}>
-              Ajukan Alih Fungsi Kostum Sekarang →
-            </Text>
+            <Text style={styles.submitBtnText}>Kirim Pengajuan</Text>
           )}
         </Pressable>
       </ScrollView>

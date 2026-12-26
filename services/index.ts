@@ -22,7 +22,10 @@ export {
   generateBookingCode,
   generateRepurposingCode,
   generateResiNumber,
+  publishRepurposingToKostum,
   releaseEscrowTransaction,
+  settleRentalRemainingBill,
+  updateRentalStatus,
   updateRentalTracking,
   updateRepurposingCurator,
 } from "./chileorentService";
@@ -32,6 +35,7 @@ export {
   getDeviceHardwareProfile,
   getDeviceNetworkStatus,
   pickCuratedDocument,
+  pickPaymentProofImage,
   readClipboardText,
   triggerHaptic,
 } from "./deviceAccessService";
@@ -51,6 +55,7 @@ export {
   generateNotificationLogId,
   getPendingScheduledNotifications,
   NOTIFICATION_CHANNELS,
+  notifyPushTokensByRoleAsync,
   registerForPushNotificationsAsync,
   requestNotificationPermissionAsync,
   resolveExpoProjectId,
@@ -69,6 +74,7 @@ export type {
   RemotePushSendParams,
   RemotePushSendResult,
   ResolvedNotificationRoute,
+  RolePushDispatchParams,
   ScheduledItemSummary,
   ScheduledNotificationPayload,
 } from "./notificationService";

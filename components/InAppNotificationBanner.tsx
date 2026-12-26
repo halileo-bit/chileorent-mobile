@@ -6,10 +6,12 @@
 
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useAuth } from "@/context/AuthContext";
 import { useNotifications } from "@/context/NotificationContext";
 import { triggerHaptic } from "@/services";
 
 export default function InAppNotificationBanner() {
+  const { isAdmin } = useAuth();
   const { latestBanner, dismissBanner, routeFromNotificationData } =
     useNotifications();
 
@@ -20,7 +22,7 @@ export default function InAppNotificationBanner() {
       <View style={styles.banner}>
         <View style={styles.topRow}>
           <View style={styles.badge}>
-            <Text style={styles.badgeText}>🔔 NOTIFIKASI DITERIMA</Text>
+            <Text style={styles.badgeText}>🔔 NOTIFIKASI BARU</Text>
           </View>
           <Text style={styles.timeText}>{latestBanner.receivedAt}</Text>
         </View>
@@ -34,7 +36,9 @@ export default function InAppNotificationBanner() {
 
         <View style={styles.actionsRow}>
           <Text style={styles.routeHint} numberOfLines={1}>
-            Rute: {latestBanner.resolvedRoute.targetPath}
+            {isAdmin
+              ? `Rute: ${latestBanner.resolvedRoute.targetPath}`
+              : latestBanner.resolvedRoute.label}
           </Text>
           <View style={styles.btnGroup}>
             <Pressable
@@ -51,13 +55,14 @@ export default function InAppNotificationBanner() {
               onPress={() => {
                 triggerHaptic("medium");
                 routeFromNotificationData(latestBanner.data, {
+                  id: latestBanner.id,
                   title: latestBanner.title,
                   body: latestBanner.body,
                   navigate: true,
                 });
               }}
             >
-              <Text style={styles.openText}>Buka Tujuan</Text>
+              <Text style={styles.openText}>Lihat</Text>
             </Pressable>
           </View>
         </View>

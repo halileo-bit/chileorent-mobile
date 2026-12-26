@@ -16,6 +16,8 @@ export type RentalRecord = {
   statusBarang: string;
   kurir: string;
   nomorResi: string;
+  buktiPembayaranUri?: string | null;
+  buktiPembayaranNama?: string | null;
   userId?: string | null;
   createdAt?: string;
 };
@@ -45,6 +47,8 @@ export type RepurposingRecord = {
   fotoVerifikasiUri?: string | null;
   lokasiPickup?: string | null;
   dokumenKyc?: string | null;
+  namaBank?: string;
+  noRekening?: string;
   userId?: string | null;
   createdAt?: string;
 };

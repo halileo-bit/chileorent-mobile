@@ -1,8 +1,5 @@
 /* =========================================================
- * Katalog Sewa Kostum Cosplay (Mirrors Web catalog.html)
- * - Fetch data kostum dari Supabase PostgreSQL
- * - Filter: Pencarian teks, Kategori, Ukuran, Grade, dan Sort
- * - Monitor koneksi via expo-network & feedback via expo-haptics
+ * Katalog Sewa Kostum Cosplay (Selaras Web catalog.html)
  * ========================================================= */
 
 import React, { useCallback, useMemo, useState } from "react";
@@ -19,12 +16,7 @@ import {
 import type { RelativePathString } from "expo-router";
 import { router, useFocusEffect } from "expo-router";
 import { KostumCard } from "@/components";
-import {
-  fetchKostums,
-  getDeviceNetworkStatus,
-  triggerHaptic,
-} from "@/services";
-import type { NetworkStatusInfo } from "@/services";
+import { fetchKostums, triggerHaptic } from "@/services";
 import type { Kostum } from "@/types";
 
 type CategoryFilter = "all" | "anime" | "game" | "vtuber" | "tokusatsu";
@@ -34,11 +26,9 @@ type SortMode = "popular" | "price_asc" | "price_desc" | "rating";
 
 export default function CatalogScreen() {
   const [kostumList, setKostumList] = useState<Kostum[]>([]);
-  const [source, setSource] = useState<"supabase" | "fallback">("supabase");
-  const [errorMsg, setErrorMsg] = useState<string | undefined>(undefined);
-  const [networkInfo, setNetworkInfo] = useState<NetworkStatusInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CategoryFilter>("all");
@@ -48,14 +38,8 @@ export default function CatalogScreen() {
 
   const loadCatalog = useCallback(async () => {
     try {
-      const [res, net] = await Promise.all([
-        fetchKostums(),
-        getDeviceNetworkStatus(),
-      ]);
+      const res = await fetchKostums();
       setKostumList(res.data);
-      setSource(res.source);
-      setErrorMsg(res.errorMessage);
-      setNetworkInfo(net);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -73,6 +57,11 @@ export default function CatalogScreen() {
     loadCatalog();
   };
 
+  const activeExtraFilterCount =
+    (size !== "all" ? 1 : 0) +
+    (grade !== "all" ? 1 : 0) +
+    (sortBy !== "popular" ? 1 : 0);
+
   const filteredKostums = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = kostumList.filter((item) => {
@@ -81,7 +70,8 @@ export default function CatalogScreen() {
       if (size !== "all" && item.ukuran !== size) return false;
       if (grade !== "all" && item.grade !== grade) return false;
       if (q) {
-        const hay = `${item.namaKostum} ${item.karakter ?? ""} ${item.seri ?? ""} ${item.pemilik ?? ""}`.toLowerCase();
+        const hay =
+          `${item.namaKostum} ${item.karakter ?? ""} ${item.seri ?? ""} ${item.pemilik ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -111,164 +101,174 @@ export default function CatalogScreen() {
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
       }
     >
-      {/* BANNER STATUS SUPABASE & NETWORK */}
-      <View
-        style={[
-          styles.statusBanner,
-          source === "supabase" ? styles.statusOk : styles.statusWarn,
-        ]}
-      >
-        <View style={{ flex: 1 }}>
-          <Text style={styles.statusTitle}>
-            {source === "supabase"
-              ? "🟢 Terhubung ke Database Kostum Supabase"
-              : "🟡 Mode Fallback Lokal (Offline / Tabel Belum Ada)"}
-          </Text>
-          <Text style={styles.statusSub}>
-            Jaringan: {networkInfo?.isConnected ? "Online" : "Offline"} (
-            {networkInfo?.networkType ?? "UNKNOWN"})
-            {errorMsg ? ` · ${errorMsg}` : ""}
-          </Text>
-        </View>
+      {/* SEARCH & COMPACT FILTER TOGGLE */}
+      <View style={styles.searchRow}>
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Cari karakter, seri, atau mitra..."
+          placeholderTextColor="#94a3b8"
+          value={query}
+          onChangeText={setQuery}
+        />
         <Pressable
-          style={styles.reloadBtn}
+          style={[
+            styles.filterToggleBtn,
+            (filtersOpen || activeExtraFilterCount > 0) &&
+              styles.filterToggleActive,
+          ]}
           onPress={() => {
             triggerHaptic("light");
-            loadCatalog();
+            setFiltersOpen(!filtersOpen);
           }}
         >
-          <Text style={styles.reloadBtnText}>🔄 Muat Ulang</Text>
+          <Text
+            style={[
+              styles.filterToggleText,
+              (filtersOpen || activeExtraFilterCount > 0) && {
+                color: "#4338ca",
+              },
+            ]}
+          >
+            🎛️ Filter
+            {activeExtraFilterCount > 0 ? ` (${activeExtraFilterCount})` : ""}
+          </Text>
         </Pressable>
       </View>
 
-      {/* SEARCH BAR */}
-      <TextInput
-        style={styles.searchInput}
-        placeholder="Cari karakter, anime/game, atau pemilik..."
-        placeholderTextColor="#94a3b8"
-        value={query}
-        onChangeText={setQuery}
-      />
-
-      {/* FILTER KATEGORI */}
-      <View style={styles.filterBlock}>
-        <Text style={styles.filterLabel}>KATEGORI SERI</Text>
-        <View style={styles.chipRow}>
-          {(
-            [
-              { k: "all", l: "Semua" },
-              { k: "anime", l: "Anime" },
-              { k: "game", l: "Game" },
-              { k: "vtuber", l: "VTuber" },
-              { k: "tokusatsu", l: "Tokusatsu" },
-            ] as { k: CategoryFilter; l: string }[]
-          ).map((item) => (
-            <Pressable
-              key={item.k}
+      {/* KATEGORI HORIZONTAL CHIPS (RINGKAS 1 BARIS) */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.categoryScroll}
+      >
+        {(
+          [
+            { k: "all", l: "Semua" },
+            { k: "anime", l: "Anime" },
+            { k: "game", l: "Game" },
+            { k: "vtuber", l: "VTuber" },
+            { k: "tokusatsu", l: "Tokusatsu" },
+          ] as { k: CategoryFilter; l: string }[]
+        ).map((item) => (
+          <Pressable
+            key={item.k}
+            style={[
+              styles.catChip,
+              category === item.k && styles.catChipActive,
+            ]}
+            onPress={() => {
+              triggerHaptic("light");
+              setCategory(item.k);
+            }}
+          >
+            <Text
               style={[
-                styles.chip,
-                category === item.k && styles.chipActive,
+                styles.catChipText,
+                category === item.k && styles.catChipTextActive,
               ]}
-              onPress={() => {
-                triggerHaptic("light");
-                setCategory(item.k);
-              }}
             >
-              <Text
-                style={[
-                  styles.chipText,
-                  category === item.k && styles.chipTextActive,
-                ]}
-              >
-                {item.l}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
+              {item.l}
+            </Text>
+          </Pressable>
+        ))}
+      </ScrollView>
 
-      {/* FILTER UKURAN & GRADE */}
-      <View style={styles.filterBlock}>
-        <Text style={styles.filterLabel}>UKURAN &amp; GRADE FISIK</Text>
-        <View style={styles.chipRow}>
-          {(["all", "S", "M", "L", "XL", "Custom"] as SizeFilter[]).map((sz) => (
-            <Pressable
-              key={sz}
-              style={[styles.chip, size === sz && styles.chipActive]}
-              onPress={() => {
-                triggerHaptic("light");
-                setSize(sz);
-              }}
-            >
-              <Text
-                style={[styles.chipText, size === sz && styles.chipTextActive]}
-              >
-                {sz === "all" ? "Semua Size" : sz}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-        <View style={[styles.chipRow, { marginTop: 6 }]}>
-          {(["all", "A", "B", "C"] as GradeFilter[]).map((gr) => (
-            <Pressable
-              key={gr}
-              style={[styles.chip, grade === gr && styles.chipActive]}
-              onPress={() => {
-                triggerHaptic("light");
-                setGrade(gr);
-              }}
-            >
-              <Text
-                style={[styles.chipText, grade === gr && styles.chipTextActive]}
-              >
-                {gr === "all" ? "Semua Grade" : `Grade ${gr}`}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
+      {/* FILTER LANJUTAN (COLLAPSIBLE) */}
+      {filtersOpen && (
+        <View style={styles.drawer}>
+          <Text style={styles.filterLabel}>UKURAN</Text>
+          <View style={styles.chipRow}>
+            {(["all", "S", "M", "L", "XL", "Custom"] as SizeFilter[]).map(
+              (sz) => (
+                <Pressable
+                  key={sz}
+                  style={[styles.chip, size === sz && styles.chipActive]}
+                  onPress={() => {
+                    triggerHaptic("light");
+                    setSize(sz);
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      size === sz && styles.chipTextActive,
+                    ]}
+                  >
+                    {sz === "all" ? "Semua" : sz}
+                  </Text>
+                </Pressable>
+              )
+            )}
+          </View>
 
-      {/* SORTIR */}
-      <View style={styles.filterBlock}>
-        <Text style={styles.filterLabel}>URUTKAN</Text>
-        <View style={styles.chipRow}>
-          {(
-            [
-              { id: "popular", l: "Paling Populer" },
-              { id: "price_asc", l: "Termurah" },
-              { id: "price_desc", l: "Termahal" },
-              { id: "rating", l: "Rating Tertinggi" },
-            ] as { id: SortMode; l: string }[]
-          ).map((s) => (
-            <Pressable
-              key={s.id}
-              style={[styles.chip, sortBy === s.id && styles.chipActive]}
-              onPress={() => {
-                triggerHaptic("light");
-                setSortBy(s.id);
-              }}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  sortBy === s.id && styles.chipTextActive,
-                ]}
+          <Text style={[styles.filterLabel, { marginTop: 10 }]}>
+            GRADE KONDISI
+          </Text>
+          <View style={styles.chipRow}>
+            {(["all", "A", "B", "C"] as GradeFilter[]).map((gr) => (
+              <Pressable
+                key={gr}
+                style={[styles.chip, grade === gr && styles.chipActive]}
+                onPress={() => {
+                  triggerHaptic("light");
+                  setGrade(gr);
+                }}
               >
-                {s.l}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
+                <Text
+                  style={[
+                    styles.chipText,
+                    grade === gr && styles.chipTextActive,
+                  ]}
+                >
+                  {gr === "all" ? "Semua" : `Grade ${gr}`}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
 
+          <Text style={[styles.filterLabel, { marginTop: 10 }]}>URUTKAN</Text>
+          <View style={styles.chipRow}>
+            {(
+              [
+                { id: "popular", l: "Populer" },
+                { id: "price_asc", l: "Termurah" },
+                { id: "price_desc", l: "Termahal" },
+                { id: "rating", l: "Rating" },
+              ] as { id: SortMode; l: string }[]
+            ).map((s) => (
+              <Pressable
+                key={s.id}
+                style={[styles.chip, sortBy === s.id && styles.chipActive]}
+                onPress={() => {
+                  triggerHaptic("light");
+                  setSortBy(s.id);
+                }}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    sortBy === s.id && styles.chipTextActive,
+                  ]}
+                >
+                  {s.l}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      )}
+
+      {/* RESULT HEADER */}
       <View style={styles.resultBar}>
         <Text style={styles.resultText}>
           Menampilkan <Text style={{ fontWeight: "800" }}>{filteredKostums.length}</Text>{" "}
-          kostum siap sewa
+          kostum
         </Text>
-        <Pressable onPress={resetFilters}>
-          <Text style={styles.resetText}>Reset Filter</Text>
-        </Pressable>
+        {(query || category !== "all" || activeExtraFilterCount > 0) && (
+          <Pressable onPress={resetFilters}>
+            <Text style={styles.resetText}>Reset Filter</Text>
+          </Pressable>
+        )}
       </View>
 
       {/* LIST KATALOG */}
@@ -280,13 +280,13 @@ export default function CatalogScreen() {
         />
       ) : filteredKostums.length === 0 ? (
         <View style={styles.emptyBox}>
-          <Text style={{ fontSize: 32, marginBottom: 6 }}>🔍</Text>
+          <Text style={{ fontSize: 30, marginBottom: 6 }}>🔍</Text>
           <Text style={styles.emptyTitle}>Kostum Tidak Ditemukan</Text>
           <Text style={styles.emptyDesc}>
-            Tidak ada kostum yang sesuai kriteria filter Anda.
+            Ubah kata kunci pencarian atau reset filter aktif.
           </Text>
           <Pressable style={styles.resetBtn} onPress={resetFilters}>
-            <Text style={styles.resetBtnText}>Reset Semua Filter</Text>
+            <Text style={styles.resetBtnText}>Reset Filter</Text>
           </Pressable>
         </View>
       ) : (
@@ -308,67 +308,79 @@ export default function CatalogScreen() {
 const styles = StyleSheet.create({
   container: {
     padding: 16,
-    paddingBottom: 40,
+    paddingBottom: 38,
     backgroundColor: "#f8fafc",
   },
-  statusBanner: {
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 12,
-    borderWidth: 1,
+  searchRow: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  statusOk: {
-    backgroundColor: "#ecfdf5",
-    borderColor: "#a7f3d0",
-  },
-  statusWarn: {
-    backgroundColor: "#fffbeb",
-    borderColor: "#fde68a",
-  },
-  statusTitle: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#0f172a",
-  },
-  statusSub: {
-    fontSize: 11,
-    color: "#475569",
-    marginTop: 2,
-  },
-  reloadBtn: {
-    backgroundColor: "#ffffff",
-    borderWidth: 1,
-    borderColor: "#cbd5e1",
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  reloadBtnText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#4338ca",
+    gap: 8,
+    marginBottom: 10,
   },
   searchInput: {
+    flex: 1,
     backgroundColor: "#ffffff",
     borderWidth: 1,
     borderColor: "#cbd5e1",
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    fontSize: 14,
+    borderRadius: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    fontSize: 13,
     color: "#0f172a",
-    marginBottom: 12,
   },
-  filterBlock: {
+  filterToggleBtn: {
+    backgroundColor: "#ffffff",
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    justifyContent: "center",
+  },
+  filterToggleActive: {
+    backgroundColor: "#eef2ff",
+    borderColor: "#4f46e5",
+  },
+  filterToggleText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#334155",
+  },
+  categoryScroll: {
+    gap: 8,
+    paddingBottom: 10,
+  },
+  catChip: {
+    backgroundColor: "#ffffff",
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  catChipActive: {
+    backgroundColor: "#4f46e5",
+    borderColor: "#4f46e5",
+  },
+  catChipText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#475569",
+  },
+  catChipTextActive: {
+    color: "#ffffff",
+    fontWeight: "700",
+  },
+  drawer: {
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
     marginBottom: 12,
   },
   filterLabel: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: "800",
-    color: "#475569",
+    color: "#64748b",
     marginBottom: 6,
     letterSpacing: 0.4,
   },
@@ -378,7 +390,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   chip: {
-    backgroundColor: "#ffffff",
+    backgroundColor: "#f8fafc",
     borderWidth: 1,
     borderColor: "#cbd5e1",
     borderRadius: 8,
@@ -386,26 +398,27 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   chipActive: {
-    backgroundColor: "#4f46e5",
+    backgroundColor: "#eef2ff",
     borderColor: "#4f46e5",
   },
   chipText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#334155",
+    color: "#475569",
   },
   chipTextActive: {
-    color: "#ffffff",
+    color: "#4338ca",
+    fontWeight: "700",
   },
   resultBar: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 12,
+    marginBottom: 10,
   },
   resultText: {
-    fontSize: 13,
-    color: "#334155",
+    fontSize: 12,
+    color: "#475569",
   },
   resetText: {
     fontSize: 12,
@@ -415,27 +428,28 @@ const styles = StyleSheet.create({
   emptyBox: {
     backgroundColor: "#ffffff",
     borderRadius: 14,
-    padding: 28,
+    padding: 24,
     alignItems: "center",
     borderWidth: 1,
     borderColor: "#e2e8f0",
+    marginTop: 10,
   },
   emptyTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: "800",
     color: "#0f172a",
+    marginBottom: 4,
   },
   emptyDesc: {
-    fontSize: 13,
+    fontSize: 12,
     color: "#64748b",
     textAlign: "center",
-    marginTop: 4,
     marginBottom: 14,
   },
   resetBtn: {
     backgroundColor: "#4f46e5",
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 9,
     borderRadius: 8,
   },
   resetBtnText: {

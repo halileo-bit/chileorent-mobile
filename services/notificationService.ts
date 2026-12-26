@@ -713,6 +713,65 @@ export async function sendRemoteExpoPushNotification(
   }
 }
 
+export interface RolePushDispatchParams {
+  targetRole: "admin" | "customer";
+  targetUserId?: string | null;
+  title: string;
+  body: string;
+  data?: Record<string, unknown>;
+  channelId?: NotificationChannelId;
+  excludeToken?: string | null;
+}
+
+/**
+ * Mengirim push notification otomatis ke token perangkat ber-role target
+ * di tabel public.push_tokens (non-blocking).
+ */
+export async function notifyPushTokensByRoleAsync(
+  params: RolePushDispatchParams
+): Promise<number> {
+  if (!isSupabaseConfigured()) return 0;
+
+  try {
+    const { tokens } = await fetchRegisteredPushTokens();
+    const exclude = params.excludeToken?.trim();
+    const roleMatches = tokens.filter(
+      (t) =>
+        t.role === params.targetRole &&
+        Boolean(t.expoPushToken) &&
+        (!exclude || t.expoPushToken !== exclude)
+    );
+
+    const userMatches = params.targetUserId
+      ? roleMatches.filter((t) => t.userId === params.targetUserId)
+      : [];
+    const targets = (userMatches.length > 0 ? userMatches : roleMatches).slice(
+      0,
+      10
+    );
+
+    if (targets.length === 0) return 0;
+
+    const results = await Promise.allSettled(
+      targets.map((target) =>
+        sendRemoteExpoPushNotification({
+          to: target.expoPushToken,
+          title: params.title,
+          body: params.body,
+          data: params.data,
+          channelId: params.channelId ?? NOTIFICATION_CHANNELS.transaksi,
+        })
+      )
+    );
+
+    return results.filter(
+      (r) => r.status === "fulfilled" && r.value.ok
+    ).length;
+  } catch {
+    return 0;
+  }
+}
+
 export function buildExpoPushPayloadJson(
   params: RemotePushSendParams
 ): string {
@@ -820,8 +879,8 @@ export function resolveNotificationRoute(
     "/alih-fungsi": "Pengajuan Alih Fungsi (0–8%)",
     "/dashboard": "Dashboard Customer",
     "/admin": "Admin Control Center",
-    "/device-access": "Studio Device Access (Modul 5)",
-    "/notifications": "Pusat Notifikasi & Push (Modul 6)",
+    "/device-access": "Verifikasi QC & COD",
+    "/notifications": "Notifikasi",
   };
 
   return {
